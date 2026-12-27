@@ -849,41 +849,68 @@
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const xmlDoc = new DOMParser().parseFromString(String(reader.result || ''), 'text/xml');
-          const getText = (parent, tag) => parent?.getElementsByTagName(tag)?.[0]?.textContent?.trim() || '';
-          const ide = xmlDoc.getElementsByTagName('ide')[0];
-          const dest = xmlDoc.getElementsByTagName('dest')[0];
-          const vol = xmlDoc.getElementsByTagName('transp')[0]?.getElementsByTagName('vol')[0];
-          const chNFe = getText(xmlDoc.getElementsByTagName('infProt')[0], 'chNFe');
+          const rawXml = String(reader.result || '').replace(/^\uFEFF/, '');
+          const xmlDoc = new DOMParser().parseFromString(rawXml, 'text/xml');
+          if (xmlDoc.getElementsByTagName('parsererror').length) {
+            return showToast('XML malformado ou inválido.', 'error');
+          }
 
-          const nNF = getText(ide, 'nNF');
-          const xNome = getText(dest, 'xNome');
-          const xMun = getText(dest, 'xMun');
-          const uf = getText(dest, 'UF');
-          const qVol = getText(vol, 'qVol');
-          const pesoB = getText(vol, 'pesoB') || getText(vol, 'pesoL');
+          const byTag = (parent, tag) => {
+            const root = parent || xmlDoc;
+            const ns = root.getElementsByTagNameNS('*', tag);
+            if (ns && ns.length) return Array.from(ns);
+            return Array.from(root.getElementsByTagName(tag));
+          };
+          const textOf = (parent, tag) => byTag(parent, tag)[0]?.textContent?.trim() || '';
 
-          NFE_ITEMS = Array.from(xmlDoc.getElementsByTagName('det')).map(det => {
-            const prod = det.getElementsByTagName('prod')[0];
+          const infNFe = byTag(xmlDoc, 'infNFe')[0] || xmlDoc;
+          const ide = byTag(infNFe, 'ide')[0];
+          const dest = byTag(infNFe, 'dest')[0];
+          const transp = byTag(infNFe, 'transp')[0];
+          const vol = transp ? byTag(transp, 'vol')[0] : null;
+
+          const nNF = textOf(ide, 'nNF');
+          const xNome = textOf(dest, 'xNome');
+          const xMun = textOf(dest, 'xMun');
+          const uf = textOf(dest, 'UF');
+          const qVol = vol ? textOf(vol, 'qVol') : '';
+          const pesoB = vol ? (textOf(vol, 'pesoB') || textOf(vol, 'pesoL')) : '';
+
+          let chNFe = textOf(xmlDoc, 'chNFe');
+          if (!chNFe && infNFe.getAttribute) {
+            const idAttr = infNFe.getAttribute('Id') || '';
+            const match = idAttr.match(/\d{44}/);
+            if (match) chNFe = match[0];
+          }
+
+          const detNodes = byTag(infNFe, 'det');
+          NFE_ITEMS = detNodes.map(det => {
+            const prod = byTag(det, 'prod')[0] || det;
             return {
-              codigo: getText(prod, 'cProd'),
-              descricao: getText(prod, 'xProd'),
-              unidade: getText(prod, 'uCom'),
-              quantidade: getText(prod, 'qCom'),
-              valor_unitario: getText(prod, 'vUnCom'),
+              codigo: textOf(prod, 'cProd'),
+              descricao: textOf(prod, 'xProd') || 'Item sem descrição',
+              unidade: textOf(prod, 'uCom') || 'UN',
+              quantidade: textOf(prod, 'qCom') || '0',
+              valor_unitario: textOf(prod, 'vUnCom') || '0',
             };
           });
 
           if (nNF) document.getElementById('newNf').value = nNF;
           if (xNome) document.getElementById('newRecipient').value = xNome;
           if (xMun || uf) document.getElementById('newCity').value = uf ? `${xMun}-${uf}` : xMun;
-          if (chNFe) document.getElementById('newChaveNfe').value = chNFe;
+          if (chNFe) document.getElementById('newChaveNfe').value = chNFe.replace(/\D/g, '').slice(0, 44);
           if (qVol) document.getElementById('newVolumes').value = `${qVol} vol`;
           if (pesoB) document.getElementById('newPesoKg').value = pesoB;
 
           renderNfeItemsPreview();
-          document.getElementById('nfeImportStatus').textContent = `XML carregado (${NFE_ITEMS.length} itens)`;
-          showToast('Dados do XML da NF-e preenchidos!', 'success');
+          const statusEl = document.getElementById('nfeImportStatus');
+          statusEl.textContent = NFE_ITEMS.length
+            ? `XML carregado (${NFE_ITEMS.length} itens)`
+            : 'XML lido, mas sem tags <det>/<prod> de itens';
+          showToast(
+            NFE_ITEMS.length ? `XML carregado com ${NFE_ITEMS.length} itens.` : 'XML lido sem itens.',
+            NFE_ITEMS.length ? 'success' : 'error'
+          );
         } catch {
           showToast('Não foi possível ler esse XML.', 'error');
         }
