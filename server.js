@@ -1,0 +1,505 @@
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+
+const PORT = Number(process.env.PORT || 8000);
+const DATA_DIR = process.env.DATA_DIR || __dirname;
+const DB_FILE = path.join(DATA_DIR, "banco_entregas.json");
+const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
+const HTML_FILE = path.join(__dirname, "index.html");
+const MAX_BODY_BYTES = 15 * 1024 * 1024;
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const DEFAULT_ADMINS = [
+  {
+    id: "adm-principal",
+    nome: "Wagner (ADM Principal)",
+    cpf: "05020716219",
+    senha: String(process.env.ADM1_PASS || "3121"),
+    role: "admin",
+    pode_gerar_parceiro: true,
+    ativo: true,
+  },
+  {
+    id: "adm-secundario",
+    nome: "Operador ADM",
+    cpf: "037001",
+    senha: String(process.env.ADM2_PASS || "3127"),
+    role: "admin",
+    pode_gerar_parceiro: false,
+    ativo: true,
+  },
+];
+
+function normalizeCpf(val) {
+  return String(val || "").replace(/\D/g, "");
+}
+
+function loadInitialDB() {
+  return {
+    entregas: [],
+    ocorrencias: [],
+    usuarios: [...DEFAULT_ADMINS],
+    mensagens: [],
+  };
+}
+
+function readDB() {
+  if (!fs.existsSync(DB_FILE)) {
+    const initial = loadInitialDB();
+    writeDB(initial);
+    return initial;
+  }
+  const db = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+  db.entregas = Array.isArray(db.entregas) ? db.entregas : [];
+  db.ocorrencias = Array.isArray(db.ocorrencias) ? db.ocorrencias : [];
+  db.mensagens = Array.isArray(db.mensagens) ? db.mensagens : [];
+  db.usuarios = Array.isArray(db.usuarios) && db.usuarios.length ? db.usuarios : [...DEFAULT_ADMINS];
+
+  // Garante presença dos dois ADMs configurados
+  for (const adm of DEFAULT_ADMINS) {
+    if (!db.usuarios.some((u) => u.cpf === adm.cpf)) {
+      db.usuarios.push(adm);
+    }
+  }
+  return db;
+}
+
+function writeDB(data) {
+  fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
+}
+
+// Sessões em memória (simples para uso imediato)
+const SESSIONS = new Map();
+
+function createSession(user) {
+  const token = crypto.randomBytes(24).toString("hex");
+  SESSIONS.set(token, {
+    id: user.id,
+    nome: user.nome,
+    cpf: user.cpf,
+    role: user.role,
+    pode_gerar_parceiro: Boolean(user.pode_gerar_parceiro),
+    parceiro_nome: user.parceiro_nome || "",
+    criado_em: Date.now(),
+  });
+  return token;
+}
+
+function getSession(req) {
+  const auth = req.headers["authorization"] || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) return null;
+  return SESSIONS.get(token) || null;
+}
+
+function sendJSON(res, status, payload) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let totalBytes = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_BODY_BYTES) {
+        reject(new Error("PAYLOAD_TOO_LARGE"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf8");
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error("INVALID_JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function saveBase64Image(base64Data, prefix) {
+  if (!base64Data || typeof base64Data !== "string" || !base64Data.includes("base64,")) {
+    return null;
+  }
+  const [header, raw] = base64Data.split("base64,");
+  let ext = ".jpg";
+  if (header.includes("png")) ext = ".png";
+  else if (header.includes("webp")) ext = ".webp";
+  const safePrefix = String(prefix || "canhoto").replace(/[^a-zA-Z0-9_-]/g, "_");
+  const fileName = `${safePrefix}_${Date.now()}${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fileName), Buffer.from(raw, "base64"));
+  return `/uploads/${fileName}`;
+}
+
+function getMimeType(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".png") return "image/png";
+  if (ext === ".webp") return "image/webp";
+  return "image/jpeg";
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === "OPTIONS") return sendJSON(res, 200, { ok: true });
+
+  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+
+  if (req.method === "GET" && url.pathname === "/health") {
+    return sendJSON(res, 200, { ok: true, servico: "MULT Transporte Express" });
+  }
+
+  if (req.method === "GET" && url.pathname === "/") {
+    if (fs.existsSync(HTML_FILE)) {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return fs.createReadStream(HTML_FILE).pipe(res);
+    }
+    return sendJSON(res, 404, { erro: "index.html não encontrado." });
+  }
+
+  if (req.method === "GET" && url.pathname.startsWith("/uploads/")) {
+    const filePath = path.join(UPLOAD_DIR, path.basename(url.pathname));
+    if (fs.existsSync(filePath)) {
+      res.writeHead(200, {
+        "Content-Type": getMimeType(filePath),
+        "Access-Control-Allow-Origin": "*",
+      });
+      return fs.createReadStream(filePath).pipe(res);
+    }
+    return sendJSON(res, 404, { erro: "Foto não encontrada." });
+  }
+
+  // Login por CPF + senha
+  if (req.method === "POST" && url.pathname === "/auth/login") {
+    try {
+      const body = await readBody(req);
+      const cpfLimpo = normalizeCpf(body.cpf);
+      const senha = String(body.senha || "");
+      const db = readDB();
+
+      const user = db.usuarios.find(
+        (u) => u.ativo !== false && normalizeCpf(u.cpf) === cpfLimpo && String(u.senha) === senha
+      );
+      if (!user) {
+        return sendJSON(res, 401, { erro: "CPF ou senha inválidos." });
+      }
+
+      const token = createSession(user);
+      return sendJSON(res, 200, {
+        token,
+        usuario: {
+          id: user.id,
+          nome: user.nome,
+          cpf: user.cpf,
+          role: user.role,
+          pode_gerar_parceiro: Boolean(user.pode_gerar_parceiro),
+          parceiro_nome: user.parceiro_nome || "",
+        },
+      });
+    } catch {
+      return sendJSON(res, 400, { erro: "Requisição inválida." });
+    }
+  }
+
+  // Todas as rotas abaixo exigem sessão válida
+  const session = getSession(req);
+  if (!session) {
+    return sendJSON(res, 401, { erro: "Faça login para continuar." });
+  }
+
+  if (req.method === "GET" && url.pathname === "/auth/me") {
+    return sendJSON(res, 200, { usuario: session });
+  }
+
+  // Listar parceiros (apenas ADM)
+  if (req.method === "GET" && url.pathname === "/parceiros") {
+    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Acesso negado." });
+    const db = readDB();
+    const parceiros = db.usuarios
+      .filter((u) => u.role === "parceiro")
+      .map(({ senha, ...safe }) => safe);
+    return sendJSON(res, 200, parceiros);
+  }
+
+  // Gerar login de parceiro (somente o seu login ADM principal)
+  if (req.method === "POST" && url.pathname === "/parceiros") {
+    if (session.role !== "admin" || !session.pode_gerar_parceiro) {
+      return sendJSON(res, 403, {
+        erro: "Apenas o ADM principal (CPF 05020716219) pode gerar logins de parceiros.",
+      });
+    }
+    try {
+      const body = await readBody(req);
+      const cpfLimpo = normalizeCpf(body.cpf);
+      const senha = String(body.senha || "").trim();
+      const nome = String(body.nome || "").trim();
+      const parceiroNome = String(body.parceiro_nome || nome).trim();
+
+      if (!cpfLimpo || !senha || !nome) {
+        return sendJSON(res, 400, { erro: "Nome, CPF e senha do parceiro são obrigatórios." });
+      }
+
+      const db = readDB();
+      if (db.usuarios.some((u) => normalizeCpf(u.cpf) === cpfLimpo)) {
+        return sendJSON(res, 409, { erro: "Já existe usuário com esse CPF." });
+      }
+
+      const novoParceiro = {
+        id: `parc-${Date.now()}`,
+        nome,
+        parceiro_nome: parceiroNome,
+        cpf: cpfLimpo,
+        senha,
+        role: "parceiro",
+        pode_gerar_parceiro: false,
+        ativo: true,
+        criado_por: session.cpf,
+        criado_em: new Date().toISOString(),
+      };
+
+      db.usuarios.push(novoParceiro);
+      writeDB(db);
+      const { senha: _, ...safe } = novoParceiro;
+      return sendJSON(res, 201, safe);
+    } catch {
+      return sendJSON(res, 400, { erro: "Dados inválidos." });
+    }
+  }
+
+  // Listar entregas (ADM e Parceiro podem ver)
+  if (req.method === "GET" && url.pathname === "/entregas") {
+    const db = readDB();
+    const status = url.searchParams.get("status");
+    const busca = (url.searchParams.get("busca") || "").toLowerCase();
+
+    let lista = db.entregas.map((e) => {
+      const ultimas = db.ocorrencias
+        .filter((o) => o.entrega_id === e.id)
+        .sort((a, b) => b.id - a.id);
+      const ultima = ultimas[0] || {};
+      return {
+        ...e,
+        foto_canhoto: ultima.caminho_foto_canhoto || null,
+        foto_avaria: ultima.caminho_foto_avaria || null,
+        recebedor_nome: ultima.recebedor_nome || "",
+        ultima_obs: ultima.observacao || "",
+        historico: ultimas,
+      };
+    });
+
+    if (session.role === "parceiro" && session.parceiro_nome) {
+      const pNome = session.parceiro_nome.toLowerCase();
+      const filtradasParceiro = lista.filter(
+        (e) =>
+          (e.parceiro_cpf && normalizeCpf(e.parceiro_cpf) === normalizeCpf(session.cpf)) ||
+          (e.parceiro || "").toLowerCase().includes(pNome)
+      );
+      if (filtradasParceiro.length > 0) lista = filtradasParceiro;
+    }
+
+    if (status) lista = lista.filter((e) => e.status_codigo === status);
+    if (busca) {
+      lista = lista.filter(
+        (e) =>
+          (e.cte || "").toLowerCase().includes(busca) ||
+          (e.nota_fiscal || "").toLowerCase().includes(busca) ||
+          (e.destinatario || "").toLowerCase().includes(busca)
+      );
+    }
+
+    return sendJSON(res, 200, lista);
+  }
+
+  // Cadastrar entrega (somente ADM)
+  if (req.method === "POST" && url.pathname === "/entregas") {
+    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode cadastrar CT-e." });
+    try {
+      const body = await readBody(req);
+      const db = readDB();
+      if (!body.cte || !body.nota_fiscal || !body.destinatario) {
+        return sendJSON(res, 400, { erro: "CT-e, Nota Fiscal e Destinatário são obrigatórios." });
+      }
+      if (db.entregas.some((e) => String(e.cte) === String(body.cte))) {
+        return sendJSON(res, 400, { erro: "CT-e já cadastrado." });
+      }
+
+      const nova = {
+        id: db.entregas.length ? Math.max(...db.entregas.map((e) => e.id)) + 1 : 1,
+        cte: String(body.cte).trim(),
+        nota_fiscal: String(body.nota_fiscal).trim(),
+        destinatario: String(body.destinatario).trim(),
+        cidade: body.cidade || "",
+        rota: body.rota || "",
+        tipo_frete: body.tipo_frete || "CIF",
+        colaborador: body.colaborador || "",
+        placa: body.placa || "",
+        parceiro: body.parceiro || "",
+        parceiro_cpf: normalizeCpf(body.parceiro_cpf || ""),
+        status_codigo: "06",
+        cancelado: false,
+        atualizado_em: new Date().toISOString(),
+      };
+
+      db.entregas.unshift(nova);
+      writeDB(db);
+      return sendJSON(res, 201, nova);
+    } catch {
+      return sendJSON(res, 400, { erro: "JSON inválido." });
+    }
+  }
+
+  // Editar CT-e (somente ADM)
+  const editMatch = url.pathname.match(/^\/entregas\/(\d+)$/);
+  if (req.method === "PATCH" && editMatch) {
+    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode editar CT-e." });
+    const id = Number(editMatch[1]);
+    const body = await readBody(req);
+    const db = readDB();
+    const entrega = db.entregas.find((e) => e.id === id);
+    if (!entrega) return sendJSON(res, 404, { erro: "Entrega não encontrada." });
+    if (entrega.cancelado) return sendJSON(res, 400, { erro: "CT-e cancelado não pode ser editado." });
+
+    const campos = ["nota_fiscal", "destinatario", "cidade", "rota", "tipo_frete", "colaborador", "placa", "parceiro"];
+    for (const c of campos) {
+      if (body[c] !== undefined) entrega[c] = String(body[c]).trim();
+    }
+    if (body.parceiro_cpf !== undefined) entrega.parceiro_cpf = normalizeCpf(body.parceiro_cpf);
+    entrega.editado_por = session.cpf;
+    entrega.atualizado_em = new Date().toISOString();
+    writeDB(db);
+    return sendJSON(res, 200, entrega);
+  }
+
+  // Cancelar CT-e (somente ADM)
+  const cancelMatch = url.pathname.match(/^\/entregas\/(\d+)\/cancelar$/);
+  if (req.method === "POST" && cancelMatch) {
+    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode cancelar CT-e." });
+    const id = Number(cancelMatch[1]);
+    const body = await readBody(req);
+    const db = readDB();
+    const entrega = db.entregas.find((e) => e.id === id);
+    if (!entrega) return sendJSON(res, 404, { erro: "Entrega não encontrada." });
+
+    entrega.cancelado = true;
+    entrega.status_codigo = "CAN";
+    entrega.motivo_cancelamento = String(body.motivo || "Cancelado pela administração");
+    entrega.cancelado_por = session.cpf;
+    entrega.atualizado_em = new Date().toISOString();
+
+    db.ocorrencias.push({
+      id: db.ocorrencias.length ? Math.max(...db.ocorrencias.map((o) => o.id)) + 1 : 1,
+      entrega_id: id,
+      codigo_ocorrencia: "CAN",
+      recebedor_nome: "",
+      recebedor_doc: "",
+      observacao: `CANCELADO: ${entrega.motivo_cancelamento}`,
+      caminho_foto_canhoto: null,
+      caminho_foto_avaria: null,
+      data_ocorrencia: new Date().toISOString(),
+    });
+
+    writeDB(db);
+    return sendJSON(res, 200, { mensagem: "CT-e cancelado.", entrega });
+  }
+
+  // Dar baixa (somente ADM)
+  const baixaMatch = url.pathname.match(/^\/entregas\/(\d+)\/baixa$/);
+  if (req.method === "POST" && baixaMatch) {
+    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode dar baixa." });
+    try {
+      const entregaId = Number(baixaMatch[1]);
+      const body = await readBody(req);
+      const db = readDB();
+      const entrega = db.entregas.find((e) => e.id === entregaId);
+      if (!entrega) return sendJSON(res, 404, { erro: "Entrega não encontrada." });
+      if (entrega.cancelado) return sendJSON(res, 400, { erro: "CT-e cancelado." });
+
+      const caminho_foto_canhoto = saveBase64Image(body.foto_canhoto, `canhoto_${entregaId}`);
+      const caminho_foto_avaria = saveBase64Image(body.foto_avaria, `avaria_${entregaId}`);
+
+      const ocorrencia = {
+        id: db.ocorrencias.length ? Math.max(...db.ocorrencias.map((o) => o.id)) + 1 : 1,
+        entrega_id: entregaId,
+        codigo_ocorrencia: body.codigo_ocorrencia || "01",
+        recebedor_nome: body.recebedor_nome || "",
+        recebedor_doc: body.recebedor_doc || "",
+        observacao: body.observacao || "",
+        caminho_foto_canhoto,
+        caminho_foto_avaria,
+        data_ocorrencia: new Date().toISOString(),
+      };
+
+      db.ocorrencias.push(ocorrencia);
+      entrega.status_codigo = ocorrencia.codigo_ocorrencia;
+      entrega.atualizado_em = new Date().toISOString();
+      writeDB(db);
+      return sendJSON(res, 200, { mensagem: "Baixa salva!", ocorrencia });
+    } catch (err) {
+      if (err.message === "PAYLOAD_TOO_LARGE") {
+        return sendJSON(res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
+      }
+      return sendJSON(res, 500, { erro: "Erro ao registrar baixa." });
+    }
+  }
+
+  // Chat Parceiro <-> ADMs
+  if (req.method === "GET" && url.pathname === "/chat") {
+    const db = readDB();
+    const parceiroCpf = normalizeCpf(url.searchParams.get("parceiro_cpf") || "");
+    let msgs = db.mensagens;
+    if (session.role === "parceiro") {
+      msgs = msgs.filter((m) => normalizeCpf(m.parceiro_cpf) === normalizeCpf(session.cpf));
+    } else if (parceiroCpf) {
+      msgs = msgs.filter((m) => normalizeCpf(m.parceiro_cpf) === parceiroCpf);
+    }
+    return sendJSON(res, 200, msgs);
+  }
+
+  if (req.method === "POST" && url.pathname === "/chat") {
+    try {
+      const body = await readBody(req);
+      const texto = String(body.texto || "").trim();
+      if (!texto) return sendJSON(res, 400, { erro: "Mensagem vazia." });
+
+      const db = readDB();
+      const parceiroCpf =
+        session.role === "parceiro" ? normalizeCpf(session.cpf) : normalizeCpf(body.parceiro_cpf || "");
+      if (!parceiroCpf) {
+        return sendJSON(res, 400, { erro: "Selecione o parceiro destinatário do chat." });
+      }
+
+      const msg = {
+        id: db.mensagens.length ? Math.max(...db.mensagens.map((m) => m.id)) + 1 : 1,
+        parceiro_cpf: parceiroCpf,
+        autor_nome: session.nome,
+        autor_role: session.role,
+        autor_cpf: session.cpf,
+        texto,
+        enviado_em: new Date().toISOString(),
+      };
+      db.mensagens.push(msg);
+      writeDB(db);
+      return sendJSON(res, 201, msg);
+    } catch {
+      return sendJSON(res, 400, { erro: "Erro ao enviar mensagem." });
+    }
+  }
+
+  return sendJSON(res, 404, { erro: "Rota não encontrada." });
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`MULT Transporte Express API rodando na porta ${PORT}`);
+});

@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MULT Transporte Express | Gestão de Entregas e Canhotos</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            mult: {
+              navy: '#0E2646',
+              navyLight: '#163866',
+              orange: '#FF6600',
+              orangeHover: '#E65C00',
+              bg: '#F4F6F9',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #F4F6F9; color: #1E293B; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #F1F5F9; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+    @media print {
+      body * { visibility: hidden; }
+      #printArea, #printArea * { visibility: visible; }
+      #printArea { position: fixed; left: 0; top: 0; width: 100%; background: white; padding: 24px; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col lg:flex-row">
+
+  <!-- SIDEBAR -->
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-64 bg-mult-navy text-white transform -translate-x-full lg:translate-x-0 lg:static transition-transform duration-200 ease-in-out flex flex-col shadow-xl lg:shadow-none">
+    <div class="h-20 px-5 flex items-center justify-between border-b border-white/10">
+      <div class="flex items-center gap-3">
+        <svg width="42" height="36" viewBox="0 0 120 100" fill="none" xmlns="http://www.w3.org/2000/svg" class="shrink-0">
+          <rect width="120" height="100" rx="14" fill="#FFFFFF"/>
+          <path d="M18 82V22H36L56 54L76 22H94V82H78V45L56 76L34 45V82H18Z" fill="#0E2646"/>
+          <path d="M14 78L88 20L76 16L106 12L96 42L91 31L26 84L14 78Z" fill="#FF6600"/>
+        </svg>
+        <div class="leading-tight">
+          <div class="font-extrabold text-lg tracking-wider text-white">MULT</div>
+          <div class="text-[9px] font-bold tracking-widest text-mult-orange uppercase">Transporte Express</div>
+        </div>
+      </div>
+      <button id="closeSidebarBtn" class="lg:hidden text-white/70 hover:text-white p-1">
+        <i class="fa-solid fa-xmark text-xl"></i>
+      </button>
+    </div>
+
+    <nav class="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
+      <div class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-white/40">Operacional SSW</div>
+
+      <button onclick="setFilterAndClose('ALL')" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-mult-orange text-white shadow-sm transition">
+        <i class="fa-solid fa-table-list w-5 text-center"></i>
+        <span>Painel de Entregas</span>
+      </button>
+
+      <button onclick="openNewDeliveryModal()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition">
+        <i class="fa-solid fa-file-circle-plus w-5 text-center text-mult-orange"></i>
+        <span>Novo CT-e / Entrega</span>
+      </button>
+
+      <button onclick="setFilterAndClose('01')" class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-circle-check w-5 text-center text-emerald-400"></i>
+          <span>01 • Sucesso</span>
+        </div>
+        <span id="navCount01" class="text-xs bg-white/10 px-2 py-0.5 rounded-full">0</span>
+      </button>
+
+      <button onclick="setFilterAndClose('02')" class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-triangle-exclamation w-5 text-center text-amber-400"></i>
+          <span>02 • Ressalva</span>
+        </div>
+        <span id="navCount02" class="text-xs bg-white/10 px-2 py-0.5 rounded-full">0</span>
+      </button>
+
+      <button onclick="setFilterAndClose('03')" class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-ban w-5 text-center text-rose-400"></i>
+          <span>03 • Recusadas</span>
+        </div>
+        <span id="navCount03" class="text-xs bg-white/10 px-2 py-0.5 rounded-full">0</span>
+      </button>
+
+      <button onclick="setFilterAndClose('PEND')" class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition">
+        <div class="flex items-center gap-3">
+          <i class="fa-solid fa-truck-fast w-5 text-center text-sky-400"></i>
+          <span>Pendências / Rota</span>
+        </div>
+        <span id="navCountPend" class="text-xs bg-white/10 px-2 py-0.5 rounded-full">0</span>
+      </button>
+
+      <div id="navExtras" class="pt-4 space-y-1">
+        <div class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-white/40">Comunicação & Acesso</div>
+        <button onclick="openChatModal()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition">
+          <i class="fa-solid fa-comments w-5 text-center text-mult-orange"></i>
+          <span>Chat ADM / Parceiro</span>
+        </button>
+        <button id="btnGerarParceiro" onclick="openPartnerModal()" class="hidden w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition">
+          <i class="fa-solid fa-user-plus w-5 text-center text-emerald-400"></i>
+          <span>Gerar Parceiro</span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="p-4 border-t border-white/10 text-xs text-white/60">
+      <div class="flex items-center justify-between gap-2">
+        <div class="truncate">
+          <div id="sessionUserName" class="font-semibold text-white truncate">Operador MULT</div>
+          <div id="sessionUserMeta" class="text-[11px] text-white/50">Unidade Paragominas-PA</div>
+        </div>
+        <button onclick="logoutApp()" class="text-xs text-mult-orange hover:underline shrink-0">Sair</button>
+      </div>
+    </div>
+  </aside>
+
+  <div id="sidebarOverlay" class="fixed inset-0 bg-black/50 z-30 hidden lg:hidden" onclick="toggleSidebar(false)"></div>
+
+  <!-- ÁREA PRINCIPAL -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20 shadow-sm">
+      <div class="flex items-center gap-3">
+        <button id="openSidebarBtn" class="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100">
+          <i class="fa-solid fa-bars text-lg"></i>
+        </button>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-mult-navy leading-tight">Controle de Entregas & Canhotos</h1>
+          <p class="text-[11px] sm:text-xs text-slate-500 hidden sm:block">Módulo SSW 108/477 • Baixa de Ocorrências e Comprovação Digital</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span class="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          API JSON Ativa
+        </span>
+        <button id="btnNovaEntregaTop" onclick="openNewDeliveryModal()" class="inline-flex items-center gap-2 bg-mult-orange hover:bg-mult-orangeHover text-white font-semibold text-xs sm:text-sm px-3 sm:px-4 py-2 rounded-lg shadow-sm transition active:scale-[0.98]">
+          <i class="fa-solid fa-plus"></i>
+          <span>Nova Entrega / CT-e</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 p-4 sm:p-6 space-y-5 max-w-[1600px] w-full mx-auto">
+      <!-- KPIs -->
+      <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
+        <div onclick="applyFilter('ALL')" class="cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:border-mult-navy/40 transition">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Total Entregas</span>
+            <div class="w-8 h-8 rounded-lg bg-slate-100 text-mult-navy flex items-center justify-center"><i class="fa-solid fa-boxes-stacked text-sm"></i></div>
+          </div>
+          <div id="kpiTotal" class="text-2xl sm:text-3xl font-extrabold text-mult-navy">0</div>
+          <div class="text-[11px] text-slate-400 mt-1">Base cadastrada</div>
+        </div>
+
+        <div onclick="applyFilter('01')" class="cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:border-emerald-400 transition">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-emerald-700 uppercase tracking-wide">01 • Sucesso</span>
+            <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center"><i class="fa-solid fa-check-double text-sm"></i></div>
+          </div>
+          <div id="kpi01" class="text-2xl sm:text-3xl font-extrabold text-emerald-700">0</div>
+          <div class="text-[11px] text-slate-400 mt-1">Entregues c/ canhoto</div>
+        </div>
+
+        <div onclick="applyFilter('02')" class="cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:border-amber-400 transition">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-amber-700 uppercase tracking-wide">02 • Ressalva</span>
+            <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center"><i class="fa-solid fa-triangle-exclamation text-sm"></i></div>
+          </div>
+          <div id="kpi02" class="text-2xl sm:text-3xl font-extrabold text-amber-600">0</div>
+          <div class="text-[11px] text-slate-400 mt-1">Avaria / falta parcial</div>
+        </div>
+
+        <div onclick="applyFilter('03')" class="cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:border-rose-400 transition">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-rose-700 uppercase tracking-wide">03 • Recusadas</span>
+            <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center"><i class="fa-solid fa-ban text-sm"></i></div>
+          </div>
+          <div id="kpi03" class="text-2xl sm:text-3xl font-extrabold text-rose-600">0</div>
+          <div class="text-[11px] text-slate-400 mt-1">Devolução / desacordo</div>
+        </div>
+
+        <div onclick="applyFilter('PEND')" class="col-span-2 sm:col-span-1 cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:border-sky-400 transition">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-sky-700 uppercase tracking-wide">04–06 • Pendentes</span>
+            <div class="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center"><i class="fa-solid fa-clock-rotate-left text-sm"></i></div>
+          </div>
+          <div id="kpiPend" class="text-2xl sm:text-3xl font-extrabold text-sky-700">0</div>
+          <div class="text-[11px] text-slate-400 mt-1">Ausente / Endereço / Rota</div>
+        </div>
+      </section>
+
+      <!-- FILTROS -->
+      <section class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+        <div class="flex-1 flex flex-col sm:flex-row gap-3">
+          <div class="relative flex-1 max-w-lg">
+            <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+            <input type="text" id="searchInput" oninput="renderTable()" placeholder="Buscar por CT-e, Nota Fiscal (NF), Destinatário ou Motorista..." class="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-lg bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-mult-orange/40 focus:border-mult-orange">
+          </div>
+          <div class="sm:w-72">
+            <select id="statusFilter" onchange="renderTable()" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg bg-slate-50/50 focus:bg-white font-medium text-slate-700">
+              <option value="ALL">Todos os status / ocorrências</option>
+              <option value="PEND">Pendentes (04, 05 e 06)</option>
+              <option value="01">01 - Entrega realizada com sucesso</option>
+              <option value="02">02 - Entrega realizada com ressalva</option>
+              <option value="03">03 - Entrega recusada</option>
+              <option value="04">04 - Cliente ausente / Fechado</option>
+              <option value="05">05 - Endereço não localizado</option>
+              <option value="06">06 - Em rota / Saiu para entrega</option>
+              <option value="CAN">Cancelados</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex items-center justify-between md:justify-end gap-2 text-xs text-slate-500">
+          <span>Exibindo <strong id="showingCount" class="text-mult-navy">0</strong> registros</span>
+          <button onclick="clearFilters()" class="text-mult-orange hover:underline font-medium ml-2">Limpar filtros</button>
+        </div>
+      </section>
+
+      <!-- TABELA -->
+      <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[920px]">
+            <thead>
+              <tr class="bg-mult-navy text-white text-[11px] uppercase tracking-wider font-semibold">
+                <th class="py-3.5 px-4">CT-e / NF</th>
+                <th class="py-3.5 px-4">Data / Atualização</th>
+                <th class="py-3.5 px-4">Destinatário / Cidade</th>
+                <th class="py-3.5 px-4">Motorista / Rota</th>
+                <th class="py-3.5 px-4">Status / Ocorrência</th>
+                <th class="py-3.5 px-4 text-center">Canhoto</th>
+                <th class="py-3.5 px-4 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="deliveriesTableBody" class="divide-y divide-slate-200 text-sm"></tbody>
+          </table>
+        </div>
+        <div id="emptyState" class="hidden py-14 px-4 text-center">
+          <div class="w-14 h-14 mx-auto rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
+            <i class="fa-solid fa-folder-open text-2xl"></i>
+          </div>
+          <h3 class="text-sm font-bold text-slate-700">Nenhuma entrega encontrada</h3>
+          <p class="text-xs text-slate-500 mt-1">Tente ajustar os filtros de busca ou cadastre um novo CT-e.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: BAIXA -->
+  <div id="baixaModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden my-auto border border-slate-200">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-mult-orange font-bold">Baixa de Ocorrência • SSW</div>
+          <h2 id="baixaModalTitle" class="text-lg font-bold">CT-e #000000</h2>
+        </div>
+        <button onclick="closeBaixaModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+      <div id="baixaResumo" class="bg-slate-50 border-b border-slate-200 px-5 py-3 text-xs text-slate-600 grid grid-cols-1 sm:grid-cols-3 gap-2"></div>
+      <form id="baixaForm" onsubmit="saveBaixa(event)" class="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
+        <input type="hidden" id="baixaDeliveryId">
+        <div>
+          <label class="block text-xs font-bold text-mult-navy uppercase mb-1.5">Código da Ocorrência *</label>
+          <select id="baixaStatus" onchange="updateBaixaDynamicFields()" required class="w-full px-3.5 py-2.5 text-sm font-semibold border border-slate-300 rounded-lg bg-white">
+            <option value="01">01 – Entrega realizada com sucesso</option>
+            <option value="02">02 – Entrega realizada com ressalva</option>
+            <option value="03">03 – Entrega recusada</option>
+            <option value="04">04 – Cliente ausente / Estabelecimento fechado</option>
+            <option value="05">05 – Endereço não localizado / Insuficiente</option>
+            <option value="06">06 – Em rota / Saiu para entrega</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nome de quem recebeu</label>
+            <input type="text" id="baixaReceiverName" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Documento (RG / CPF)</label>
+            <input type="text" id="baixaReceiverDoc" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Observações / Motivo</label>
+          <textarea id="baixaObs" rows="3" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg resize-none"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-mult-navy uppercase mb-1.5">Foto do Canhoto Assinado</label>
+          <div id="dropZone" onclick="document.getElementById('baixaPhotoInput').click()" class="border-2 border-dashed border-slate-300 hover:border-mult-orange rounded-xl p-4 text-center cursor-pointer bg-slate-50 transition">
+            <input type="file" id="baixaPhotoInput" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoSelect(event, 'main')">
+            <div id="photoPlaceholder" class="py-2">
+              <i class="fa-solid fa-cloud-arrow-up text-3xl text-mult-orange mb-2"></i>
+              <p class="text-sm font-semibold text-slate-700">Clique para anexar foto ou tirar pelo celular</p>
+            </div>
+            <div id="photoPreviewContainer" class="hidden">
+              <img id="photoPreviewImg" src="" alt="Preview" class="max-h-52 mx-auto rounded-lg shadow border object-contain bg-white">
+              <button type="button" onclick="clearPhoto(event, 'main')" class="mt-2 text-xs font-semibold text-rose-600 bg-rose-50 px-3 py-1 rounded-full">Remover foto</button>
+            </div>
+          </div>
+        </div>
+        <div id="fieldExtraPhotoWrap" class="hidden">
+          <label class="block text-xs font-bold text-amber-700 uppercase mb-1.5">Foto Extra da Avaria / Ressalva</label>
+          <div onclick="document.getElementById('baixaExtraPhotoInput').click()" class="border-2 border-dashed border-amber-300 rounded-xl p-3 text-center cursor-pointer bg-amber-50/40">
+            <input type="file" id="baixaExtraPhotoInput" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoSelect(event, 'extra')">
+            <div id="extraPhotoPlaceholder" class="text-xs font-semibold text-amber-700">Anexar foto da avaria</div>
+            <div id="extraPhotoPreviewContainer" class="hidden">
+              <img id="extraPhotoPreviewImg" src="" alt="Preview Avaria" class="max-h-36 mx-auto rounded-lg shadow border object-contain bg-white">
+              <button type="button" onclick="clearPhoto(event, 'extra')" class="mt-2 text-xs font-semibold text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-full">Remover</button>
+            </div>
+          </div>
+        </div>
+        <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
+          <button type="button" onclick="closeBaixaModal()" class="px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+          <button type="submit" class="px-5 py-2.5 text-sm font-bold text-white bg-mult-orange hover:bg-mult-orangeHover rounded-lg shadow-sm">Salvar Baixa / Canhoto</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: NOVO / EDITAR CT-e -->
+  <div id="newDeliveryModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden my-auto border border-slate-200">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-mult-orange font-bold">Cadastro Operacional</div>
+          <h2 id="newDeliveryModalTitle" class="text-lg font-bold">Nova Entrega / CT-e</h2>
+        </div>
+        <button onclick="closeNewDeliveryModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+      <form id="newDeliveryForm" onsubmit="saveNewDelivery(event)" class="p-5 space-y-4">
+        <input type="hidden" id="editDeliveryId">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nº CT-e *</label>
+            <input type="text" id="newCte" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nota Fiscal (NF) *</label>
+            <input type="text" id="newNf" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Destinatário / Cliente *</label>
+          <input type="text" id="newRecipient" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Cidade / UF *</label>
+            <input type="text" id="newCity" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Motorista / Colaborador *</label>
+            <input type="text" id="newDriver" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Rota / Placa</label>
+            <input type="text" id="newRoute" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">CPF do Parceiro (opcional)</label>
+            <input type="text" id="newPartnerCpf" placeholder="Vincular entrega a parceiro" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+        </div>
+        <div class="pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
+          <button type="button" id="cancelDeliveryBtn" onclick="cancelCurrentDelivery()" class="hidden px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg">
+            <i class="fa-solid fa-ban mr-1"></i> Cancelar CT-e
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" onclick="closeNewDeliveryModal()" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+            <button type="submit" class="px-5 py-2 text-sm font-bold text-white bg-mult-navy hover:bg-mult-navyLight rounded-lg">Salvar Entrega</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: VER CANHOTO -->
+  <div id="viewCanhotoModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div id="printArea" class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden my-auto border border-slate-200">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-mult-orange font-bold">Comprovante Digital</div>
+          <h2 id="viewCanhotoTitle" class="text-lg font-bold">CT-e #000000</h2>
+        </div>
+        <div class="flex items-center gap-2 no-print">
+          <button onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold bg-white/10 hover:bg-white/20 rounded-lg"><i class="fa-solid fa-print mr-1"></i> Imprimir</button>
+          <button onclick="closeViewCanhotoModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
+        </div>
+      </div>
+      <div id="viewCanhotoBody" class="p-5 space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: LOGIN -->
+  <div id="loginModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200">
+      <div class="bg-mult-navy text-white px-6 py-5 border-b-4 border-mult-orange">
+        <div class="text-xs font-bold uppercase tracking-wider text-mult-orange">MULT Transporte Express</div>
+        <h2 class="text-xl font-extrabold mt-0.5">Acesso ao Sistema SSW</h2>
+      </div>
+      <form onsubmit="submitLogin(event)" class="p-6 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 uppercase mb-1">CPF / Login</label>
+          <input type="text" id="loginCpf" required placeholder="05020716219" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Senha</label>
+          <input type="password" id="loginSenha" required placeholder="••••" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg">
+        </div>
+        <p id="loginError" class="hidden text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-mult-orange hover:bg-mult-orangeHover text-white font-bold text-sm">Entrar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: GERAR PARCEIRO -->
+  <div id="partnerModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/65 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
+        <h2 class="text-lg font-bold">Gerar Login de Parceiro</h2>
+        <button onclick="closePartnerModal()" class="text-white/70 hover:text-white"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+      <form onsubmit="createPartner(event)" class="p-5 space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input type="text" id="partnerNome" required placeholder="Nome do parceiro" class="px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          <input type="text" id="partnerCpf" required placeholder="CPF do parceiro" class="px-3 py-2 text-sm border border-slate-300 rounded-lg">
+        </div>
+        <input type="text" id="partnerSenha" required placeholder="Senha inicial" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-mult-orange text-white font-bold text-sm">Criar Parceiro</button>
+        <div id="partnerList" class="space-y-1.5 max-h-40 overflow-y-auto text-xs text-slate-600 pt-2 border-t"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CHAT -->
+  <div id="chatModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/65 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden border border-slate-200 flex flex-col max-h-[85vh]">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
+        <h2 class="text-lg font-bold">Chat ADM / Parceiro</h2>
+        <button onclick="closeChatModal()" class="text-white/70 hover:text-white"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+      <div id="chatPartnerSelectWrap" class="hidden px-5 py-2.5 bg-slate-50 border-b">
+        <select id="chatPartnerSelect" onchange="loadChat()" class="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"></select>
+      </div>
+      <div id="chatMessages" class="flex-1 p-4 space-y-2.5 overflow-y-auto bg-slate-50 min-h-[240px]"></div>
+      <form onsubmit="sendChatMessage(event)" class="p-3 bg-white border-t flex gap-2">
+        <input type="text" id="chatInput" required placeholder="Digite sua mensagem..." class="flex-1 px-3.5 py-2 text-sm border border-slate-300 rounded-lg">
+        <button type="submit" class="px-4 py-2 rounded-lg bg-mult-orange text-white font-bold text-sm">Enviar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[60] flex items-center gap-3 bg-mult-navy text-white px-4 py-3 rounded-xl shadow-xl border border-white/10 translate-y-24 opacity-0 transition-all duration-300">
+    <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400 text-lg"></i>
+    <span id="toastMessage" class="text-xs sm:text-sm font-semibold"></span>
+  </div>
+
+  <script>
+    const API = window.location.origin;
+    const STATUS_META = {
+      '01': { label: '01 • Sucesso', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200', icon: 'fa-circle-check' },
+      '02': { label: '02 • Ressalva', cls: 'bg-amber-100 text-amber-800 border-amber-200', icon: 'fa-triangle-exclamation' },
+      '03': { label: '03 • Recusada', cls: 'bg-rose-100 text-rose-800 border-rose-200', icon: 'fa-ban' },
+      '04': { label: '04 • Ausente', cls: 'bg-slate-200 text-slate-800 border-slate-300', icon: 'fa-clock' },
+      '05': { label: '05 • Endereço', cls: 'bg-purple-100 text-purple-800 border-purple-200', icon: 'fa-location-dot' },
+      '06': { label: '06 • Em Rota', cls: 'bg-sky-100 text-sky-800 border-sky-200', icon: 'fa-truck-fast' },
+      'CAN': { label: 'Cancelado', cls: 'bg-zinc-200 text-zinc-700 border-zinc-300', icon: 'fa-circle-xmark' },
+    };
+
+    let AUTH = JSON.parse(localStorage.getItem('mult_auth') || 'null');
+    let deliveries = [];
+    let currentMainPhotoBase64 = '';
+    let currentExtraPhotoBase64 = '';
+    let toastTimer;
+
+    function authHeaders() {
+      return {
+        'Content-Type': 'application/json',
+        ...(AUTH?.token ? { Authorization: `Bearer ${AUTH.token}` } : {}),
+      };
+    }
+
+    function showToast(msg, type = 'success') {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMessage').textContent = msg;
+      document.getElementById('toastIcon').className = type === 'error'
+        ? 'fa-solid fa-circle-exclamation text-rose-400 text-lg'
+        : 'fa-solid fa-circle-check text-emerald-400 text-lg';
+      toast.classList.remove('translate-y-24', 'opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('translate-y-24', 'opacity-0'), 3200);
+    }
+
+    function toggleSidebar(open) {
+      document.getElementById('sidebar').classList.toggle('-translate-x-full', !open);
+      document.getElementById('sidebarOverlay').classList.toggle('hidden', !open);
+    }
+    document.getElementById('openSidebarBtn').addEventListener('click', () => toggleSidebar(true));
+    document.getElementById('closeSidebarBtn').addEventListener('click', () => toggleSidebar(false));
+
+    function mapFromApi(item) {
+      return {
+        id: String(item.id),
+        cte: item.cte,
+        nf: item.nota_fiscal,
+        date: (item.atualizado_em || '').slice(0, 10),
+        recipient: item.destinatario,
+        city: item.cidade || '',
+        driver: item.colaborador || '',
+        route: item.rota || item.placa || '',
+        partnerCpf: item.parceiro_cpf || '',
+        status: item.status_codigo || '06',
+        cancelado: Boolean(item.cancelado),
+        baixaDataHora: item.atualizado_em || '',
+        receiverName: item.recebedor_nome || '',
+        obs: item.ultima_obs || '',
+        photo: item.foto_canhoto ? `${API}${item.foto_canhoto}` : '',
+        extraPhoto: item.foto_avaria ? `${API}${item.foto_avaria}` : '',
+      };
+    }
+
+    async function loadData() {
+      if (!AUTH?.token) {
+        document.getElementById('loginModal').classList.remove('hidden');
+        return;
+      }
+      const res = await fetch(`${API}/entregas`, { headers: authHeaders() });
+      if (res.status === 401) return logoutApp();
+      const rows = await res.json();
+      deliveries = rows.map(mapFromApi);
+      applySessionUI();
+      updateKPIs();
+      renderTable();
+    }
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      const errEl = document.getElementById('loginError');
+      errEl.classList.add('hidden');
+      const res = await fetch(`${API}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cpf: document.getElementById('loginCpf').value.trim(),
+          senha: document.getElementById('loginSenha').value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.erro || 'CPF ou senha inválidos.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      AUTH = data;
+      localStorage.setItem('mult_auth', JSON.stringify(AUTH));
+      document.getElementById('loginModal').classList.add('hidden');
+      await loadData();
+    }
+
+    function logoutApp() {
+      AUTH = null;
+      localStorage.removeItem('mult_auth');
+      document.getElementById('loginModal').classList.remove('hidden');
+    }
+
+    function applySessionUI() {
+      const u = AUTH?.usuario;
+      if (!u) return;
+      const isAdmin = u.role === 'admin';
+      document.getElementById('sessionUserName').textContent = u.nome;
+      document.getElementById('sessionUserMeta').textContent = `${isAdmin ? 'ADM' : 'Parceiro'} • ${u.cpf}`;
+      document.getElementById('btnGerarParceiro').classList.toggle('hidden', !u.pode_gerar_parceiro);
+      document.getElementById('btnNovaEntregaTop').style.display = isAdmin ? '' : 'none';
+      document.querySelectorAll('button[onclick="openNewDeliveryModal()"]').forEach(b => b.style.display = isAdmin ? '' : 'none');
+    }
+
+    function updateKPIs() {
+      const c01 = deliveries.filter(d => d.status === '01').length;
+      const c02 = deliveries.filter(d => d.status === '02').length;
+      const c03 = deliveries.filter(d => d.status === '03').length;
+      const pend = deliveries.filter(d => ['04', '05', '06'].includes(d.status)).length;
+      document.getElementById('kpiTotal').textContent = deliveries.length;
+      document.getElementById('kpi01').textContent = c01;
+      document.getElementById('kpi02').textContent = c02;
+      document.getElementById('kpi03').textContent = c03;
+      document.getElementById('kpiPend').textContent = pend;
+      document.getElementById('navCount01').textContent = c01;
+      document.getElementById('navCount02').textContent = c02;
+      document.getElementById('navCount03').textContent = c03;
+      document.getElementById('navCountPend').textContent = pend;
+    }
+
+    function applyFilter(code) { document.getElementById('statusFilter').value = code; renderTable(); }
+    function setFilterAndClose(code) { applyFilter(code); toggleSidebar(false); }
+    function clearFilters() { document.getElementById('searchInput').value = ''; applyFilter('ALL'); }
+
+    function renderTable() {
+      const tbody = document.getElementById('deliveriesTableBody');
+      const empty = document.getElementById('emptyState');
+      const q = (document.getElementById('searchInput').value || '').toLowerCase().trim();
+      const filter = document.getElementById('statusFilter').value;
+      const isAdmin = AUTH?.usuario?.role === 'admin';
+
+      const filtered = deliveries.filter(d => {
+        if (filter === 'PEND' && !['04', '05', '06'].includes(d.status)) return false;
+        if (filter !== 'ALL' && filter !== 'PEND' && d.status !== filter) return false;
+        if (!q) return true;
+        return `${d.cte} ${d.nf} ${d.recipient} ${d.city} ${d.driver} ${d.route}`.toLowerCase().includes(q);
+      });
+
+      document.getElementById('showingCount').textContent = filtered.length;
+      if (!filtered.length) { tbody.innerHTML = ''; empty.classList.remove('hidden'); return; }
+      empty.classList.add('hidden');
+
+      tbody.innerHTML = filtered.map(d => {
+        const meta = STATUS_META[d.status] || STATUS_META['06'];
+        return `
+          <tr class="hover:bg-slate-50/90 transition ${d.cancelado ? 'opacity-60' : ''}">
+            <td class="py-3 px-4 whitespace-nowrap">
+              <div class="font-bold text-mult-navy">CT-e ${d.cte}</div>
+              <div class="text-xs text-slate-500">NF ${d.nf}</div>
+            </td>
+            <td class="py-3 px-4 whitespace-nowrap text-xs text-slate-600">${d.date || '-'}</td>
+            <td class="py-3 px-4">
+              <div class="font-semibold text-slate-800">${d.recipient}</div>
+              <div class="text-xs text-slate-500">${d.city || ''}</div>
+            </td>
+            <td class="py-3 px-4 whitespace-nowrap text-xs text-slate-600">
+              <div class="font-medium text-slate-800">${d.driver || '—'}</div>
+              <div>${d.route || 'Sem rota'}</div>
+            </td>
+            <td class="py-3 px-4 whitespace-nowrap">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${meta.cls}">
+                <i class="fa-solid ${meta.icon}"></i> ${meta.label}
+              </span>
+            </td>
+            <td class="py-3 px-4 text-center whitespace-nowrap">
+              ${d.photo
+                ? `<button onclick="openViewCanhotoModal('${d.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold"><i class="fa-solid fa-image"></i> Ver Foto</button>`
+                : `<span class="text-xs text-slate-400">Pendente</span>`}
+            </td>
+            <td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
+              ${isAdmin && !d.cancelado ? `
+                <button onclick="openBaixaModal('${d.id}')" class="px-3 py-1.5 rounded-lg bg-mult-orange hover:bg-mult-orangeHover text-white text-xs font-bold">Dar Baixa</button>
+                <button onclick="openEditDeliveryModal('${d.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Editar</button>
+              ` : `<button onclick="openViewCanhotoModal('${d.id}')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Detalhes</button>`}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openNewDeliveryModal() {
+      document.getElementById('editDeliveryId').value = '';
+      document.getElementById('newDeliveryModalTitle').textContent = 'Nova Entrega / CT-e';
+      document.getElementById('newDeliveryForm').reset();
+      document.getElementById('cancelDeliveryBtn').classList.add('hidden');
+      const m = document.getElementById('newDeliveryModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function openEditDeliveryModal(id) {
+      const d = deliveries.find(x => x.id === id);
+      if (!d) return;
+      document.getElementById('editDeliveryId').value = d.id;
+      document.getElementById('newDeliveryModalTitle').textContent = `Editar CT-e #${d.cte}`;
+      document.getElementById('newCte').value = d.cte;
+      document.getElementById('newNf').value = d.nf;
+      document.getElementById('newRecipient').value = d.recipient;
+      document.getElementById('newCity').value = d.city;
+      document.getElementById('newDriver').value = d.driver;
+      document.getElementById('newRoute').value = d.route;
+      document.getElementById('newPartnerCpf').value = d.partnerCpf;
+      document.getElementById('cancelDeliveryBtn').classList.toggle('hidden', d.cancelado);
+      const m = document.getElementById('newDeliveryModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeNewDeliveryModal() {
+      const m = document.getElementById('newDeliveryModal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    async function saveNewDelivery(e) {
+      e.preventDefault();
+      const editId = document.getElementById('editDeliveryId').value;
+      const payload = {
+        cte: document.getElementById('newCte').value.trim(),
+        nota_fiscal: document.getElementById('newNf').value.trim(),
+        destinatario: document.getElementById('newRecipient').value.trim(),
+        cidade: document.getElementById('newCity').value.trim(),
+        colaborador: document.getElementById('newDriver').value.trim(),
+        rota: document.getElementById('newRoute').value.trim(),
+        parceiro_cpf: document.getElementById('newPartnerCpf').value.trim(),
+      };
+      const res = await fetch(editId ? `${API}/entregas/${editId}` : `${API}/entregas`, {
+        method: editId ? 'PATCH' : 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.erro || 'Erro ao salvar CT-e.', 'error');
+      closeNewDeliveryModal();
+      await loadData();
+      showToast('CT-e salvo com sucesso!', 'success');
+    }
+
+    async function cancelCurrentDelivery() {
+      const editId = document.getElementById('editDeliveryId').value;
+      if (!editId) return;
+      const motivo = prompt('Motivo do cancelamento do CT-e:');
+      if (!motivo) return;
+      const res = await fetch(`${API}/entregas/${editId}/cancelar`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ motivo }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.erro || 'Erro ao cancelar CT-e.', 'error');
+      closeNewDeliveryModal();
+      await loadData();
+      showToast('CT-e cancelado.', 'success');
+    }
+
+    function openBaixaModal(id) {
+      const d = deliveries.find(x => x.id === id);
+      if (!d) return;
+      currentMainPhotoBase64 = '';
+      currentExtraPhotoBase64 = '';
+      document.getElementById('baixaForm').reset();
+      document.getElementById('baixaDeliveryId').value = d.id;
+      document.getElementById('baixaModalTitle').textContent = `CT-e #${d.cte} • NF ${d.nf}`;
+      document.getElementById('baixaResumo').innerHTML = `
+        <div><strong>Cliente:</strong> ${d.recipient}</div>
+        <div><strong>Cidade:</strong> ${d.city || '—'}</div>
+        <div><strong>Motorista:</strong> ${d.driver || '—'}</div>
+      `;
+      updateBaixaDynamicFields();
+      const m = document.getElementById('baixaModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeBaixaModal() {
+      const m = document.getElementById('baixaModal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    function updateBaixaDynamicFields() {
+      document.getElementById('fieldExtraPhotoWrap').classList.toggle('hidden', document.getElementById('baixaStatus').value !== '02');
+    }
+
+    function handlePhotoSelect(event, kind) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (kind === 'main') {
+          currentMainPhotoBase64 = reader.result;
+          document.getElementById('photoPreviewImg').src = currentMainPhotoBase64;
+          document.getElementById('photoPreviewContainer').classList.remove('hidden');
+          document.getElementById('photoPlaceholder').classList.add('hidden');
+        } else {
+          currentExtraPhotoBase64 = reader.result;
+          document.getElementById('extraPhotoPreviewImg').src = currentExtraPhotoBase64;
+          document.getElementById('extraPhotoPreviewContainer').classList.remove('hidden');
+          document.getElementById('extraPhotoPlaceholder').classList.add('hidden');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearPhoto(event, kind) {
+      event.stopPropagation();
+      if (kind === 'main') {
+        currentMainPhotoBase64 = '';
+        document.getElementById('photoPreviewContainer').classList.add('hidden');
+        document.getElementById('photoPlaceholder').classList.remove('hidden');
+      } else {
+        currentExtraPhotoBase64 = '';
+        document.getElementById('extraPhotoPreviewContainer').classList.add('hidden');
+        document.getElementById('extraPhotoPlaceholder').classList.remove('hidden');
+      }
+    }
+
+    async function saveBaixa(e) {
+      e.preventDefault();
+      const id = document.getElementById('baixaDeliveryId').value;
+      const res = await fetch(`${API}/entregas/${id}/baixa`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          codigo_ocorrencia: document.getElementById('baixaStatus').value,
+          recebedor_nome: document.getElementById('baixaReceiverName').value.trim(),
+          recebedor_doc: document.getElementById('baixaReceiverDoc').value.trim(),
+          observacao: document.getElementById('baixaObs').value.trim(),
+          foto_canhoto: currentMainPhotoBase64 || null,
+          foto_avaria: currentExtraPhotoBase64 || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.erro || 'Erro ao salvar baixa.', 'error');
+      closeBaixaModal();
+      await loadData();
+      showToast('Baixa salva no servidor!', 'success');
+    }
+
+    function openViewCanhotoModal(id) {
+      const d = deliveries.find(x => x.id === id);
+      if (!d) return;
+      document.getElementById('viewCanhotoTitle').textContent = `CT-e #${d.cte} • NF ${d.nf}`;
+      document.getElementById('viewCanhotoBody').innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div><strong>Destinatário:</strong> ${d.recipient}</div>
+          <div><strong>Status:</strong> ${STATUS_META[d.status]?.label || d.status}</div>
+          <div><strong>Recebedor:</strong> ${d.receiverName || '—'}</div>
+          <div><strong>Obs:</strong> ${d.obs || '—'}</div>
+        </div>
+        ${d.photo ? `<img src="${d.photo}" class="w-full max-h-[420px] object-contain rounded-xl border">` : `<p class="text-sm text-slate-500">Sem foto de canhoto anexada.</p>`}
+        ${d.extraPhoto ? `<img src="${d.extraPhoto}" class="w-full max-h-64 object-contain rounded-xl border border-amber-200">` : ''}
+      `;
+      const m = document.getElementById('viewCanhotoModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeViewCanhotoModal() {
+      const m = document.getElementById('viewCanhotoModal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    async function openPartnerModal() {
+      const m = document.getElementById('partnerModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+      const res = await fetch(`${API}/parceiros`, { headers: authHeaders() });
+      const list = res.ok ? await res.json() : [];
+      document.getElementById('partnerList').innerHTML = list.length
+        ? list.map(p => `<div class="p-2 rounded bg-slate-50 border"><strong>${p.nome}</strong> • CPF ${p.cpf}</div>`).join('')
+        : 'Nenhum parceiro cadastrado.';
+    }
+    function closePartnerModal() { const m = document.getElementById('partnerModal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+    async function createPartner(e) {
+      e.preventDefault();
+      const res = await fetch(`${API}/parceiros`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          nome: document.getElementById('partnerNome').value.trim(),
+          cpf: document.getElementById('partnerCpf').value.trim(),
+          senha: document.getElementById('partnerSenha').value.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.erro || 'Erro ao criar parceiro.', 'error');
+      showToast('Parceiro criado!', 'success');
+      openPartnerModal();
+    }
+
+    async function openChatModal() {
+      const m = document.getElementById('chatModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+      const isAdmin = AUTH?.usuario?.role === 'admin';
+      document.getElementById('chatPartnerSelectWrap').classList.toggle('hidden', !isAdmin);
+      if (isAdmin) {
+        const res = await fetch(`${API}/parceiros`, { headers: authHeaders() });
+        const list = res.ok ? await res.json() : [];
+        document.getElementById('chatPartnerSelect').innerHTML = list.map(p => `<option value="${p.cpf}">${p.nome} (${p.cpf})</option>`).join('');
+      }
+      await loadChat();
+    }
+    function closeChatModal() { const m = document.getElementById('chatModal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+    async function loadChat() {
+      const isAdmin = AUTH?.usuario?.role === 'admin';
+      const pCpf = isAdmin ? document.getElementById('chatPartnerSelect').value : '';
+      const res = await fetch(`${API}/chat${pCpf ? `?parceiro_cpf=${encodeURIComponent(pCpf)}` : ''}`, { headers: authHeaders() });
+      const msgs = res.ok ? await res.json() : [];
+      const box = document.getElementById('chatMessages');
+      box.innerHTML = msgs.length
+        ? msgs.map(m => `<div class="p-2.5 rounded-xl text-xs max-w-[85%] ${m.autor_role === 'admin' ? 'bg-mult-navy text-white ml-auto' : 'bg-white border text-slate-800'}"><strong>${m.autor_nome}</strong><div>${m.texto}</div></div>`).join('')
+        : '<div class="text-xs text-slate-400 text-center py-8">Sem mensagens.</div>';
+      box.scrollTop = box.scrollHeight;
+    }
+    async function sendChatMessage(e) {
+      e.preventDefault();
+      const isAdmin = AUTH?.usuario?.role === 'admin';
+      const input = document.getElementById('chatInput');
+      const res = await fetch(`${API}/chat`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          texto: input.value.trim(),
+          ...(isAdmin ? { parceiro_cpf: document.getElementById('chatPartnerSelect').value } : {}),
+        }),
+      });
+      if (!res.ok) return showToast('Erro ao enviar mensagem.', 'error');
+      input.value = '';
+      await loadChat();
+    }
+
+    window.addEventListener('DOMContentLoaded', loadData);
+  </script>
+</body>
+</html>
