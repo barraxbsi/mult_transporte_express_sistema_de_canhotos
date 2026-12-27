@@ -38,6 +38,22 @@ function normalizeCpf(val) {
   return String(val || "").replace(/\D/g, "");
 }
 
+function gerarProximoCte(entregas, sigla = "PRG") {
+  const prefixo = String(sigla || "PRG").toUpperCase().replace(/[^A-Z]/g, "") || "PRG";
+  let maior = 0;
+
+  for (const e of entregas) {
+    const cteStr = String(e.cte || "").toUpperCase().trim();
+    const match = cteStr.match(new RegExp(`^${prefixo}(\\d+)$`));
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (num > maior) maior = num;
+    }
+  }
+
+  return `${prefixo}${String(maior + 1).padStart(4, "0")}`;
+}
+
 function loadInitialDB() {
   return {
     entregas: [],
@@ -59,7 +75,6 @@ function readDB() {
   db.mensagens = Array.isArray(db.mensagens) ? db.mensagens : [];
   db.usuarios = Array.isArray(db.usuarios) && db.usuarios.length ? db.usuarios : [...DEFAULT_ADMINS];
 
-  // Garante presença dos dois ADMs configurados
   for (const adm of DEFAULT_ADMINS) {
     if (!db.usuarios.some((u) => u.cpf === adm.cpf)) {
       db.usuarios.push(adm);
@@ -72,7 +87,6 @@ function writeDB(data) {
   fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
 }
 
-// Sessões em memória (simples para uso imediato)
 const SESSIONS = new Map();
 
 function createSession(user) {
@@ -233,11 +247,11 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, parceiros);
   }
 
-  // Gerar login de parceiro (somente o seu login ADM principal)
+  // Gerar login de parceiro (somente ADM principal)
   if (req.method === "POST" && url.pathname === "/parceiros") {
     if (session.role !== "admin" || !session.pode_gerar_parceiro) {
       return sendJSON(res, 403, {
-        erro: "Apenas o ADM principal (CPF 05020716219) pode gerar logins de parceiros.",
+        erro: "Apenas o ADM principal pode gerar logins de parceiros.",
       });
     }
     try {
@@ -276,6 +290,14 @@ const server = http.createServer(async (req, res) => {
     } catch {
       return sendJSON(res, 400, { erro: "Dados inválidos." });
     }
+  }
+
+  // Consultar próximo CT-e automático (ex.: PRG0001)
+  if (req.method === "GET" && url.pathname === "/entregas/proximo-cte") {
+    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Acesso negado." });
+    const db = readDB();
+    const sigla = url.searchParams.get("sigla") || "PRG";
+    return sendJSON(res, 200, { cte: gerarProximoCte(db.entregas, sigla) });
   }
 
   // Listar entregas (ADM e Parceiro podem ver)
@@ -322,22 +344,27 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, lista);
   }
 
-  // Cadastrar entrega (somente ADM)
+  // Cadastrar entrega (somente ADM) - gera CT-e PRG0001+ se vazio
   if (req.method === "POST" && url.pathname === "/entregas") {
     if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode cadastrar CT-e." });
     try {
       const body = await readBody(req);
       const db = readDB();
-      if (!body.cte || !body.nota_fiscal || !body.destinatario) {
-        return sendJSON(res, 400, { erro: "CT-e, Nota Fiscal e Destinatário são obrigatórios." });
+      if (!body.nota_fiscal || !body.destinatario) {
+        return sendJSON(res, 400, { erro: "Nota Fiscal e Destinatário são obrigatórios." });
       }
-      if (db.entregas.some((e) => String(e.cte) === String(body.cte))) {
-        return sendJSON(res, 400, { erro: "CT-e já cadastrado." });
+
+      const cteFinal =
+        String(body.cte || "").trim().toUpperCase() ||
+        gerarProximoCte(db.entregas, body.sigla || "PRG");
+
+      if (db.entregas.some((e) => String(e.cte).toUpperCase() === cteFinal)) {
+        return sendJSON(res, 400, { erro: `CT-e ${cteFinal} já cadastrado.` });
       }
 
       const nova = {
         id: db.entregas.length ? Math.max(...db.entregas.map((e) => e.id)) + 1 : 1,
-        cte: String(body.cte).trim(),
+        cte: cteFinal,
         nota_fiscal: String(body.nota_fiscal).trim(),
         destinatario: String(body.destinatario).trim(),
         cidade: body.cidade || "",
