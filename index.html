@@ -164,7 +164,7 @@
 
     <main class="flex-1 p-4 sm:p-6 space-y-5 max-w-[1600px] w-full mx-auto">
       <!-- KPIs -->
-      <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
+      <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
         <div onclick="applyFilter('ALL')" class="cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:border-mult-navy/40 transition">
           <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Total Entregas</span>
@@ -201,13 +201,22 @@
           <div class="text-[11px] text-slate-400 mt-1">Devolução / desacordo</div>
         </div>
 
-        <div onclick="applyFilter('PEND')" class="col-span-2 sm:col-span-1 cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:border-sky-400 transition">
+        <div onclick="applyFilter('PEND')" class="cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:border-sky-400 transition">
           <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-semibold text-sky-700 uppercase tracking-wide">04–06 • Pendentes</span>
             <div class="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center"><i class="fa-solid fa-clock-rotate-left text-sm"></i></div>
           </div>
           <div id="kpiPend" class="text-2xl sm:text-3xl font-extrabold text-sky-700">0</div>
           <div class="text-[11px] text-slate-400 mt-1">Ausente / Endereço / Rota</div>
+        </div>
+
+        <div class="bg-mult-navy text-white rounded-xl p-4 border border-mult-navy shadow-sm">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-mult-orange uppercase tracking-wide">Receita Entregas</span>
+            <div class="w-8 h-8 rounded-lg bg-white/10 text-mult-orange flex items-center justify-center"><i class="fa-solid fa-coins text-sm"></i></div>
+          </div>
+          <div id="kpiReceita" class="text-xl sm:text-2xl font-extrabold text-white">R$ 0,00</div>
+          <div class="text-[11px] text-white/60 mt-1">CT-es ativos</div>
         </div>
       </section>
 
@@ -241,13 +250,14 @@
       <!-- TABELA -->
       <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse min-w-[960px]">
+          <table class="w-full text-left border-collapse min-w-[1040px]">
             <thead>
               <tr class="bg-mult-navy text-white text-[11px] uppercase tracking-wider font-semibold">
                 <th class="py-3.5 px-4">CT-e / NF</th>
                 <th class="py-3.5 px-4">Data / Atualização</th>
                 <th class="py-3.5 px-4">Destinatário / Cidade</th>
                 <th class="py-3.5 px-4">Motorista / Rota</th>
+                <th class="py-3.5 px-4">Valor</th>
                 <th class="py-3.5 px-4">Status / Ocorrência</th>
                 <th class="py-3.5 px-4 text-center">Canhoto</th>
                 <th class="py-3.5 px-4 text-right">Ações</th>
@@ -445,14 +455,18 @@
             <input type="text" id="newDriver" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
           </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Rota / Placa</label>
             <input type="text" id="newRoute" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">CPF do Parceiro (opcional)</label>
-            <input type="text" id="newPartnerCpf" placeholder="Vincular entrega a parceiro" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Valor da Entrega (R$)</label>
+            <input type="number" id="newValorFrete" step="0.01" min="0" placeholder="Ex.: 200.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">CPF do Parceiro</label>
+            <input type="text" id="newPartnerCpf" placeholder="Opcional" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -594,6 +608,10 @@
       };
     }
 
+    function formatBRL(val) {
+      return Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
     function showToast(msg, type = 'success') {
       const toast = document.getElementById('toast');
       document.getElementById('toastMessage').textContent = msg;
@@ -622,6 +640,7 @@
         city: item.cidade || '',
         driver: item.colaborador || '',
         route: item.rota || item.placa || '',
+        freightValue: Number(item.valor_frete || 0),
         partnerCpf: item.parceiro_cpf || '',
         chaveNfe: item.chave_nfe || '',
         volumes: item.volumes || '',
@@ -699,11 +718,16 @@
       const c02 = deliveries.filter(d => d.status === '02').length;
       const c03 = deliveries.filter(d => d.status === '03').length;
       const pend = deliveries.filter(d => ['04', '05', '06'].includes(d.status)).length;
+      const receita = deliveries
+        .filter(d => !d.cancelado)
+        .reduce((acc, d) => acc + Number(d.freightValue || 0), 0);
+
       document.getElementById('kpiTotal').textContent = deliveries.length;
       document.getElementById('kpi01').textContent = c01;
       document.getElementById('kpi02').textContent = c02;
       document.getElementById('kpi03').textContent = c03;
       document.getElementById('kpiPend').textContent = pend;
+      document.getElementById('kpiReceita').textContent = formatBRL(receita);
       document.getElementById('navCount01').textContent = c01;
       document.getElementById('navCount02').textContent = c02;
       document.getElementById('navCount03').textContent = c03;
@@ -749,6 +773,7 @@
               <div class="font-medium text-slate-800">${d.driver || '—'}</div>
               <div>${d.route || 'Sem rota'}</div>
             </td>
+            <td class="py-3 px-4 whitespace-nowrap font-bold text-mult-navy">${formatBRL(d.freightValue)}</td>
             <td class="py-3 px-4 whitespace-nowrap">
               <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${meta.cls}">
                 <i class="fa-solid ${meta.icon}"></i> ${meta.label}
@@ -795,6 +820,7 @@
       document.getElementById('newCity').value = d.city;
       document.getElementById('newDriver').value = d.driver;
       document.getElementById('newRoute').value = d.route;
+      document.getElementById('newValorFrete').value = d.freightValue || '';
       document.getElementById('newPartnerCpf').value = d.partnerCpf;
       document.getElementById('newChaveNfe').value = d.chaveNfe;
       document.getElementById('newVolumes').value = d.volumes;
@@ -936,6 +962,7 @@
         cidade: document.getElementById('newCity').value.trim(),
         colaborador: document.getElementById('newDriver').value.trim(),
         rota: document.getElementById('newRoute').value.trim(),
+        valor_frete: document.getElementById('newValorFrete').value || 0,
         parceiro_cpf: document.getElementById('newPartnerCpf').value.trim(),
         chave_nfe: document.getElementById('newChaveNfe').value.trim(),
         volumes: document.getElementById('newVolumes').value.trim(),
@@ -981,7 +1008,7 @@
       document.getElementById('baixaModalTitle').textContent = `CT-e #${d.cte} • NF ${d.nf}`;
       document.getElementById('baixaResumo').innerHTML = `
         <div><strong>Cliente:</strong> ${d.recipient}</div>
-        <div><strong>Cidade:</strong> ${d.city || '—'}</div>
+        <div><strong>Valor:</strong> ${formatBRL(d.freightValue)}</div>
         <div><strong>Motorista:</strong> ${d.driver || '—'}</div>
       `;
       updateBaixaDynamicFields();
@@ -1159,9 +1186,10 @@
       document.getElementById('viewCanhotoBody').innerHTML = `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
           <div><strong>Destinatário:</strong> ${d.recipient}</div>
+          <div><strong>Valor da Entrega:</strong> ${formatBRL(d.freightValue)}</div>
           <div><strong>Status:</strong> ${STATUS_META[d.status]?.label || d.status}</div>
           <div><strong>Recebedor:</strong> ${d.receiverName || '—'}</div>
-          <div><strong>Obs:</strong> ${d.obs || '—'}</div>
+          <div class="sm:col-span-2"><strong>Obs:</strong> ${d.obs || '—'}</div>
         </div>
         ${itensHtml}
         ${d.fotoNfConf ? `<div><div class="text-xs font-bold text-mult-navy mb-1">Foto da NF (Conferência)</div><img src="${d.fotoNfConf}" class="w-full max-h-80 object-contain rounded-xl border"></div>` : ''}
