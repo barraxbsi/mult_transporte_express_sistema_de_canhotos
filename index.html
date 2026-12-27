@@ -146,7 +146,7 @@
         </button>
         <div>
           <h1 class="text-base sm:text-lg font-bold text-mult-navy leading-tight">Controle de Entregas & Canhotos</h1>
-          <p class="text-[11px] sm:text-xs text-slate-500 hidden sm:block">Módulo SSW 108/477 • Baixa de Ocorrências e Comprovação Digital</p>
+          <p class="text-[11px] sm:text-xs text-slate-500 hidden sm:block">Módulo SSW 108/477 • Conferência, Baixa e Comprovação Digital</p>
         </div>
       </div>
 
@@ -241,7 +241,7 @@
       <!-- TABELA -->
       <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse min-w-[920px]">
+          <table class="w-full text-left border-collapse min-w-[960px]">
             <thead>
               <tr class="bg-mult-navy text-white text-[11px] uppercase tracking-wider font-semibold">
                 <th class="py-3.5 px-4">CT-e / NF</th>
@@ -338,6 +338,55 @@
     </div>
   </div>
 
+  <!-- MODAL: RECEBER CARGA / CONFERÊNCIA DA NF -->
+  <div id="conferenciaModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/65 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden my-auto border border-slate-200">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-mult-orange font-bold">Recebimento & Conferência</div>
+          <h2 id="confModalTitle" class="text-lg font-bold">CT-e #000000</h2>
+        </div>
+        <button onclick="closeConferenciaModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+
+      <form onsubmit="saveConferencia(event)" class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+        <input type="hidden" id="confDeliveryId">
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Volumes Conferidos</label>
+            <input type="text" id="confVolumes" placeholder="Ex.: 4/4 volumes" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Observação Geral</label>
+            <input type="text" id="confObs" placeholder="Ex.: Conferido no descarregamento" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-mult-navy uppercase mb-1.5">Foto da Nota Fiscal (Conferência) *</label>
+          <input type="file" id="confFotoNfInput" accept="image/*" capture="environment" required onchange="handleConfNfPhoto(event)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-mult-navy file:text-white file:font-semibold">
+          <img id="confFotoNfPreview" src="" alt="Preview NF" class="hidden mt-2 max-h-48 rounded-lg border object-contain bg-slate-50">
+        </div>
+
+        <div class="border-t border-slate-200 pt-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold text-amber-700 uppercase">Ocorrências de Avaria (Itens)</label>
+            <button type="button" onclick="addAvariaRow()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold">
+              <i class="fa-solid fa-plus mr-1"></i> Adicionar Item Avariado
+            </button>
+          </div>
+          <div id="avariasContainer" class="space-y-3"></div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200 flex justify-end gap-2">
+          <button type="button" onclick="closeConferenciaModal()" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+          <button type="submit" class="px-5 py-2 text-sm font-bold text-white bg-mult-orange hover:bg-mult-orangeHover rounded-lg">Salvar Conferência</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL: NOVO / EDITAR CT-e -->
   <div id="newDeliveryModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden my-auto border border-slate-200">
@@ -348,12 +397,34 @@
         </div>
         <button onclick="closeNewDeliveryModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
       </div>
-      <form id="newDeliveryForm" onsubmit="saveNewDelivery(event)" class="p-5 space-y-4">
+      <form id="newDeliveryForm" onsubmit="saveNewDelivery(event)" class="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
         <input type="hidden" id="editDeliveryId">
+
+        <div class="flex flex-wrap gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <label class="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-mult-navy text-white text-xs font-bold hover:bg-mult-navyLight transition">
+            <i class="fa-solid fa-file-code"></i>
+            <span>Importar XML NF-e</span>
+            <input type="file" id="xmlNfeInput" accept=".xml,text/xml" class="hidden" onchange="handleXmlNfeUpload(event)">
+          </label>
+          <button type="button" onclick="startBarcodeScan()" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-mult-orange text-white text-xs font-bold hover:bg-mult-orangeHover transition">
+            <i class="fa-solid fa-barcode"></i>
+            <span>Ler Código de Barras</span>
+          </button>
+          <span id="nfeImportStatus" class="self-center text-xs text-slate-500"></span>
+        </div>
+
+        <div id="barcodeScannerBox" class="hidden p-3 rounded-xl border border-slate-300 bg-slate-950 text-white space-y-2">
+          <video id="barcodeVideo" class="w-full max-h-52 rounded-lg bg-black object-cover" playsinline muted></video>
+          <div class="flex justify-between items-center text-xs">
+            <span class="text-white/75">Aponte a câmera para o código de barras da DANFE...</span>
+            <button type="button" onclick="stopBarcodeScan()" class="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 font-semibold">Fechar câmera</button>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nº CT-e *</label>
-            <input type="text" id="newCte" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nº CT-e (Automático)</label>
+            <input type="text" id="newCte" placeholder="Auto: PRG0001, PRG0002..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50">
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Nota Fiscal (NF) *</label>
@@ -384,6 +455,21 @@
             <input type="text" id="newPartnerCpf" placeholder="Vincular entrega a parceiro" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
           </div>
         </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Chave NF-e</label>
+            <input type="text" id="newChaveNfe" maxlength="44" placeholder="44 dígitos" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Volumes</label>
+            <input type="text" id="newVolumes" placeholder="Ex.: 3 vol" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Peso (kg)</label>
+            <input type="text" id="newPesoKg" placeholder="Ex.: 42.5" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg">
+          </div>
+        </div>
+        <div id="nfeItemsPreview" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-3 max-h-40 overflow-y-auto text-xs"></div>
         <div class="pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
           <button type="button" id="cancelDeliveryBtn" onclick="cancelCurrentDelivery()" class="hidden px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg">
             <i class="fa-solid fa-ban mr-1"></i> Cancelar CT-e
@@ -424,7 +510,7 @@
       <form onsubmit="submitLogin(event)" class="p-6 space-y-4">
         <div>
           <label class="block text-xs font-bold text-slate-700 uppercase mb-1">CPF / Login</label>
-          <input type="text" id="loginCpf" required placeholder="05020716219" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg">
+          <input type="text" id="loginCpf" required placeholder="Digite seu CPF ou login" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg">
         </div>
         <div>
           <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Senha</label>
@@ -495,6 +581,10 @@
     let deliveries = [];
     let currentMainPhotoBase64 = '';
     let currentExtraPhotoBase64 = '';
+    let CONF_FOTO_NF = '';
+    let NFE_ITEMS = [];
+    let barcodeStream = null;
+    let barcodeTimer = null;
     let toastTimer;
 
     function authHeaders() {
@@ -533,6 +623,10 @@
         driver: item.colaborador || '',
         route: item.rota || item.placa || '',
         partnerCpf: item.parceiro_cpf || '',
+        chaveNfe: item.chave_nfe || '',
+        volumes: item.volumes || '',
+        pesoKg: item.peso_kg || '',
+        itensNfe: Array.isArray(item.itens_nfe) ? item.itens_nfe : [],
         status: item.status_codigo || '06',
         cancelado: Boolean(item.cancelado),
         baixaDataHora: item.atualizado_em || '',
@@ -540,6 +634,8 @@
         obs: item.ultima_obs || '',
         photo: item.foto_canhoto ? `${API}${item.foto_canhoto}` : '',
         extraPhoto: item.foto_avaria ? `${API}${item.foto_avaria}` : '',
+        fotoNfConf: item.foto_nf_conferencia ? `${API}${item.foto_nf_conferencia}` : '',
+        avariasConf: Array.isArray(item.avarias_conferencia) ? item.avarias_conferencia : [],
       };
     }
 
@@ -642,7 +738,7 @@
           <tr class="hover:bg-slate-50/90 transition ${d.cancelado ? 'opacity-60' : ''}">
             <td class="py-3 px-4 whitespace-nowrap">
               <div class="font-bold text-mult-navy">CT-e ${d.cte}</div>
-              <div class="text-xs text-slate-500">NF ${d.nf}</div>
+              <div class="text-xs text-slate-500">NF ${d.nf} ${d.volumes ? `• ${d.volumes}` : ''}</div>
             </td>
             <td class="py-3 px-4 whitespace-nowrap text-xs text-slate-600">${d.date || '-'}</td>
             <td class="py-3 px-4">
@@ -659,12 +755,13 @@
               </span>
             </td>
             <td class="py-3 px-4 text-center whitespace-nowrap">
-              ${d.photo
+              ${d.photo || d.fotoNfConf
                 ? `<button onclick="openViewCanhotoModal('${d.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold"><i class="fa-solid fa-image"></i> Ver Foto</button>`
                 : `<span class="text-xs text-slate-400">Pendente</span>`}
             </td>
             <td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
               ${isAdmin && !d.cancelado ? `
+                <button onclick="openConferenciaModal('${d.id}')" class="px-2.5 py-1.5 rounded-lg bg-mult-navy hover:bg-mult-navyLight text-white text-xs font-semibold">Receber</button>
                 <button onclick="openBaixaModal('${d.id}')" class="px-3 py-1.5 rounded-lg bg-mult-orange hover:bg-mult-orangeHover text-white text-xs font-bold">Dar Baixa</button>
                 <button onclick="openEditDeliveryModal('${d.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Editar</button>
               ` : `<button onclick="openViewCanhotoModal('${d.id}')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Detalhes</button>`}
@@ -675,10 +772,13 @@
     }
 
     function openNewDeliveryModal() {
+      NFE_ITEMS = [];
       document.getElementById('editDeliveryId').value = '';
       document.getElementById('newDeliveryModalTitle').textContent = 'Nova Entrega / CT-e';
       document.getElementById('newDeliveryForm').reset();
       document.getElementById('cancelDeliveryBtn').classList.add('hidden');
+      document.getElementById('nfeImportStatus').textContent = '';
+      renderNfeItemsPreview();
       const m = document.getElementById('newDeliveryModal');
       m.classList.remove('hidden'); m.classList.add('flex');
     }
@@ -686,6 +786,7 @@
     function openEditDeliveryModal(id) {
       const d = deliveries.find(x => x.id === id);
       if (!d) return;
+      NFE_ITEMS = Array.isArray(d.itensNfe) ? [...d.itensNfe] : [];
       document.getElementById('editDeliveryId').value = d.id;
       document.getElementById('newDeliveryModalTitle').textContent = `Editar CT-e #${d.cte}`;
       document.getElementById('newCte').value = d.cte;
@@ -695,14 +796,134 @@
       document.getElementById('newDriver').value = d.driver;
       document.getElementById('newRoute').value = d.route;
       document.getElementById('newPartnerCpf').value = d.partnerCpf;
+      document.getElementById('newChaveNfe').value = d.chaveNfe;
+      document.getElementById('newVolumes').value = d.volumes;
+      document.getElementById('newPesoKg').value = d.pesoKg;
       document.getElementById('cancelDeliveryBtn').classList.toggle('hidden', d.cancelado);
+      renderNfeItemsPreview();
       const m = document.getElementById('newDeliveryModal');
       m.classList.remove('hidden'); m.classList.add('flex');
     }
 
     function closeNewDeliveryModal() {
+      stopBarcodeScan();
       const m = document.getElementById('newDeliveryModal');
       m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    function parseChaveNfe(chave) {
+      const digits = String(chave || '').replace(/\D/g, '');
+      if (digits.length !== 44) return null;
+      return { chave: digits, numeroNf: String(parseInt(digits.slice(25, 34), 10)) };
+    }
+
+    function handleXmlNfeUpload(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const xmlDoc = new DOMParser().parseFromString(String(reader.result || ''), 'text/xml');
+          const getText = (parent, tag) => parent?.getElementsByTagName(tag)?.[0]?.textContent?.trim() || '';
+          const ide = xmlDoc.getElementsByTagName('ide')[0];
+          const dest = xmlDoc.getElementsByTagName('dest')[0];
+          const vol = xmlDoc.getElementsByTagName('transp')[0]?.getElementsByTagName('vol')[0];
+          const chNFe = getText(xmlDoc.getElementsByTagName('infProt')[0], 'chNFe');
+
+          const nNF = getText(ide, 'nNF');
+          const xNome = getText(dest, 'xNome');
+          const xMun = getText(dest, 'xMun');
+          const uf = getText(dest, 'UF');
+          const qVol = getText(vol, 'qVol');
+          const pesoB = getText(vol, 'pesoB') || getText(vol, 'pesoL');
+
+          NFE_ITEMS = Array.from(xmlDoc.getElementsByTagName('det')).map(det => {
+            const prod = det.getElementsByTagName('prod')[0];
+            return {
+              codigo: getText(prod, 'cProd'),
+              descricao: getText(prod, 'xProd'),
+              unidade: getText(prod, 'uCom'),
+              quantidade: getText(prod, 'qCom'),
+              valor_unitario: getText(prod, 'vUnCom'),
+            };
+          });
+
+          if (nNF) document.getElementById('newNf').value = nNF;
+          if (xNome) document.getElementById('newRecipient').value = xNome;
+          if (xMun || uf) document.getElementById('newCity').value = uf ? `${xMun}-${uf}` : xMun;
+          if (chNFe) document.getElementById('newChaveNfe').value = chNFe;
+          if (qVol) document.getElementById('newVolumes').value = `${qVol} vol`;
+          if (pesoB) document.getElementById('newPesoKg').value = pesoB;
+
+          renderNfeItemsPreview();
+          document.getElementById('nfeImportStatus').textContent = `XML carregado (${NFE_ITEMS.length} itens)`;
+          showToast('Dados do XML da NF-e preenchidos!', 'success');
+        } catch {
+          showToast('Não foi possível ler esse XML.', 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function renderNfeItemsPreview() {
+      const box = document.getElementById('nfeItemsPreview');
+      if (!NFE_ITEMS.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="font-bold text-mult-navy mb-1.5">Itens importados (${NFE_ITEMS.length})</div>
+        <div class="space-y-1">
+          ${NFE_ITEMS.map(it => `<div class="flex justify-between gap-2 border-b border-slate-200/70 pb-1">
+            <span class="truncate">${it.descricao}</span>
+            <strong class="shrink-0">${it.quantidade} ${it.unidade}</strong>
+          </div>`).join('')}
+        </div>
+      `;
+    }
+
+    async function startBarcodeScan() {
+      if (!('BarcodeDetector' in window)) {
+        const manual = prompt('Cole ou digite a chave de 44 dígitos da NF-e:');
+        if (manual) applyBarcodeKey(manual);
+        return;
+      }
+      const detector = new BarcodeDetector({ formats: ['code_128', 'itf', 'ean_13', 'qr_code'] });
+      const box = document.getElementById('barcodeScannerBox');
+      const video = document.getElementById('barcodeVideo');
+      box.classList.remove('hidden');
+      try {
+        barcodeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.srcObject = barcodeStream;
+        await video.play();
+        barcodeTimer = setInterval(async () => {
+          try {
+            const codes = await detector.detect(video);
+            const match = codes.find(c => c.rawValue && c.rawValue.replace(/\D/g, '').length >= 44);
+            if (match) { applyBarcodeKey(match.rawValue); stopBarcodeScan(); }
+          } catch {}
+        }, 350);
+      } catch {
+        stopBarcodeScan();
+        showToast('Não foi possível acessar a câmera.', 'error');
+      }
+    }
+
+    function stopBarcodeScan() {
+      clearInterval(barcodeTimer);
+      barcodeTimer = null;
+      if (barcodeStream) { barcodeStream.getTracks().forEach(t => t.stop()); barcodeStream = null; }
+      document.getElementById('barcodeScannerBox').classList.add('hidden');
+    }
+
+    function applyBarcodeKey(raw) {
+      const parsed = parseChaveNfe(raw);
+      if (!parsed) {
+        document.getElementById('newChaveNfe').value = String(raw || '').replace(/\D/g, '').slice(0, 44);
+        return showToast('Código lido, mas não tem 44 dígitos.', 'error');
+      }
+      document.getElementById('newChaveNfe').value = parsed.chave;
+      if (!document.getElementById('newNf').value) document.getElementById('newNf').value = parsed.numeroNf;
+      document.getElementById('nfeImportStatus').textContent = `NF ${parsed.numeroNf} via código de barras`;
+      showToast(`Chave lida! NF ${parsed.numeroNf} preenchida.`, 'success');
     }
 
     async function saveNewDelivery(e) {
@@ -716,6 +937,10 @@
         colaborador: document.getElementById('newDriver').value.trim(),
         rota: document.getElementById('newRoute').value.trim(),
         parceiro_cpf: document.getElementById('newPartnerCpf').value.trim(),
+        chave_nfe: document.getElementById('newChaveNfe').value.trim(),
+        volumes: document.getElementById('newVolumes').value.trim(),
+        peso_kg: document.getElementById('newPesoKg').value.trim(),
+        itens_nfe: NFE_ITEMS,
       };
       const res = await fetch(editId ? `${API}/entregas/${editId}` : `${API}/entregas`, {
         method: editId ? 'PATCH' : 'POST',
@@ -764,14 +989,8 @@
       m.classList.remove('hidden'); m.classList.add('flex');
     }
 
-    function closeBaixaModal() {
-      const m = document.getElementById('baixaModal');
-      m.classList.add('hidden'); m.classList.remove('flex');
-    }
-
-    function updateBaixaDynamicFields() {
-      document.getElementById('fieldExtraPhotoWrap').classList.toggle('hidden', document.getElementById('baixaStatus').value !== '02');
-    }
+    function closeBaixaModal() { const m = document.getElementById('baixaModal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+    function updateBaixaDynamicFields() { document.getElementById('fieldExtraPhotoWrap').classList.toggle('hidden', document.getElementById('baixaStatus').value !== '02'); }
 
     function handlePhotoSelect(event, kind) {
       const file = event.target.files?.[0];
@@ -828,9 +1047,114 @@
       showToast('Baixa salva no servidor!', 'success');
     }
 
+    function openConferenciaModal(id) {
+      const d = deliveries.find(x => x.id === id);
+      if (!d) return;
+      CONF_FOTO_NF = '';
+      document.getElementById('confDeliveryId').value = d.id;
+      document.getElementById('confModalTitle').textContent = `Receber Carga • CT-e ${d.cte} (NF ${d.nf})`;
+      document.getElementById('confVolumes').value = d.volumes || '';
+      document.getElementById('confObs').value = '';
+      document.getElementById('confFotoNfInput').value = '';
+      document.getElementById('confFotoNfPreview').classList.add('hidden');
+      document.getElementById('avariasContainer').innerHTML = '';
+      const m = document.getElementById('conferenciaModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeConferenciaModal() { const m = document.getElementById('conferenciaModal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+
+    function handleConfNfPhoto(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        CONF_FOTO_NF = reader.result;
+        const img = document.getElementById('confFotoNfPreview');
+        img.src = CONF_FOTO_NF;
+        img.classList.remove('hidden');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function addAvariaRow() {
+      const box = document.getElementById('avariasContainer');
+      const row = document.createElement('div');
+      row.className = 'avaria-row p-3 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2';
+      row.innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input type="text" placeholder="Item / Produto" class="av-item px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+          <input type="text" placeholder="Qtd avariada" class="av-qtd px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+          <input type="text" placeholder="Defeito (amassado, molhado...)" class="av-desc px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <input type="file" accept="image/*" capture="environment" onchange="handleAvariaRowPhoto(event, this)" class="text-xs text-slate-600">
+          <button type="button" onclick="this.closest('.avaria-row').remove()" class="text-xs font-semibold text-rose-600 hover:underline">Remover</button>
+        </div>
+        <img class="av-preview hidden max-h-32 rounded-lg border object-contain bg-white">
+      `;
+      box.appendChild(row);
+    }
+
+    function handleAvariaRowPhoto(e, input) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const row = input.closest('.avaria-row');
+      const reader = new FileReader();
+      reader.onload = () => {
+        row.dataset.fotoBase64 = reader.result;
+        const img = row.querySelector('.av-preview');
+        img.src = reader.result;
+        img.classList.remove('hidden');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function saveConferencia(e) {
+      e.preventDefault();
+      const id = document.getElementById('confDeliveryId').value;
+      const avarias = Array.from(document.querySelectorAll('#avariasContainer .avaria-row')).map(row => ({
+        item: row.querySelector('.av-item').value.trim(),
+        quantidade_avariada: row.querySelector('.av-qtd').value.trim(),
+        descricao: row.querySelector('.av-desc').value.trim(),
+        foto_item: row.dataset.fotoBase64 || null,
+      }));
+      const res = await fetch(`${API}/entregas/${id}/conferencia`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          volumes_conferidos: document.getElementById('confVolumes').value.trim(),
+          observacao: document.getElementById('confObs').value.trim(),
+          foto_nf: CONF_FOTO_NF,
+          tem_avaria: avarias.length > 0,
+          avarias,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.erro || 'Erro ao salvar conferência.', 'error');
+      closeConferenciaModal();
+      await loadData();
+      showToast('Conferência e avarias salvas!', 'success');
+    }
+
     function openViewCanhotoModal(id) {
       const d = deliveries.find(x => x.id === id);
       if (!d) return;
+      const avariasHtml = d.avariasConf.length
+        ? `<div class="space-y-2"><div class="text-xs font-bold text-amber-700 uppercase">Avarias Registradas</div>${d.avariasConf.map(av => `
+            <div class="p-3 rounded-xl border border-amber-200 bg-amber-50/40 text-xs space-y-2">
+              <div><strong>${av.item || 'Item'}</strong> • Qtd: ${av.quantidade_avariada || '—'} • ${av.descricao || ''}</div>
+              ${av.foto_item ? `<img src="${API}${av.foto_item}" class="max-h-48 rounded-lg border object-contain bg-white">` : ''}
+            </div>`).join('')}</div>`
+        : '';
+
+      const itensHtml = d.itensNfe.length
+        ? `<div class="rounded-xl border border-slate-200 p-3 text-xs space-y-1">
+            <div class="font-bold text-mult-navy mb-1">Itens da NF-e (${d.itensNfe.length})</div>
+            ${d.itensNfe.map(it => `<div class="flex justify-between border-b border-slate-100 pb-1"><span>${it.descricao}</span><strong>${it.quantidade} ${it.unidade}</strong></div>`).join('')}
+          </div>`
+        : '';
+
       document.getElementById('viewCanhotoTitle').textContent = `CT-e #${d.cte} • NF ${d.nf}`;
       document.getElementById('viewCanhotoBody').innerHTML = `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
@@ -839,17 +1163,17 @@
           <div><strong>Recebedor:</strong> ${d.receiverName || '—'}</div>
           <div><strong>Obs:</strong> ${d.obs || '—'}</div>
         </div>
-        ${d.photo ? `<img src="${d.photo}" class="w-full max-h-[420px] object-contain rounded-xl border">` : `<p class="text-sm text-slate-500">Sem foto de canhoto anexada.</p>`}
+        ${itensHtml}
+        ${d.fotoNfConf ? `<div><div class="text-xs font-bold text-mult-navy mb-1">Foto da NF (Conferência)</div><img src="${d.fotoNfConf}" class="w-full max-h-80 object-contain rounded-xl border"></div>` : ''}
+        ${d.photo ? `<div><div class="text-xs font-bold text-mult-navy mb-1">Canhoto Assinado</div><img src="${d.photo}" class="w-full max-h-[420px] object-contain rounded-xl border"></div>` : ''}
         ${d.extraPhoto ? `<img src="${d.extraPhoto}" class="w-full max-h-64 object-contain rounded-xl border border-amber-200">` : ''}
+        ${avariasHtml}
       `;
       const m = document.getElementById('viewCanhotoModal');
       m.classList.remove('hidden'); m.classList.add('flex');
     }
 
-    function closeViewCanhotoModal() {
-      const m = document.getElementById('viewCanhotoModal');
-      m.classList.add('hidden'); m.classList.remove('flex');
-    }
+    function closeViewCanhotoModal() { const m = document.getElementById('viewCanhotoModal'); m.classList.add('hidden'); m.classList.remove('flex'); }
 
     async function openPartnerModal() {
       const m = document.getElementById('partnerModal');
