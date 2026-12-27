@@ -111,6 +111,20 @@
         <span id="navCountPend" class="text-xs bg-white/10 px-2 py-0.5 rounded-full">0</span>
       </button>
 
+      <div id="ownerFinanceSection" class="hidden pt-4 space-y-1">
+        <div class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-amber-300/80 flex items-center gap-1.5">
+          <i class="fa-solid fa-lock text-[9px]"></i>
+          <span>Restrito (Só Você)</span>
+        </div>
+        <button onclick="openExpensesModal(); toggleSidebar(false);" class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium text-white/85 hover:bg-white/10 hover:text-white transition">
+          <div class="flex items-center gap-3">
+            <i class="fa-solid fa-wallet w-5 text-center text-amber-400"></i>
+            <span>Gastos & Caixa</span>
+          </div>
+          <span id="navExpensesBadge" class="text-[11px] bg-amber-500/20 text-amber-200 px-2 py-0.5 rounded-full">R$ 0</span>
+        </button>
+      </div>
+
       <div id="navExtras" class="pt-4 space-y-1">
         <div class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-white/40">Comunicação & Acesso</div>
         <button onclick="openChatModal()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white transition">
@@ -155,6 +169,10 @@
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           API JSON Ativa
         </span>
+        <button id="btnGastosTop" onclick="openExpensesModal()" class="hidden inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm px-3 py-2 rounded-lg shadow-sm transition">
+          <i class="fa-solid fa-lock text-amber-400"></i>
+          <span>Gastos</span>
+        </button>
         <button id="btnNovaEntregaTop" onclick="openNewDeliveryModal()" class="inline-flex items-center gap-2 bg-mult-orange hover:bg-mult-orangeHover text-white font-semibold text-xs sm:text-sm px-3 sm:px-4 py-2 rounded-lg shadow-sm transition active:scale-[0.98]">
           <i class="fa-solid fa-plus"></i>
           <span>Nova Entrega / CT-e</span>
@@ -164,7 +182,7 @@
 
     <main class="flex-1 p-4 sm:p-6 space-y-5 max-w-[1600px] w-full mx-auto">
       <!-- KPIs -->
-      <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+      <section id="kpiGrid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
         <div onclick="applyFilter('ALL')" class="cursor-pointer bg-white rounded-xl p-4 border border-slate-200 shadow-sm hover:border-mult-navy/40 transition">
           <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Total Entregas</span>
@@ -216,7 +234,7 @@
             <div class="w-8 h-8 rounded-lg bg-white/10 text-mult-orange flex items-center justify-center"><i class="fa-solid fa-coins text-sm"></i></div>
           </div>
           <div id="kpiReceita" class="text-xl sm:text-2xl font-extrabold text-white">R$ 0,00</div>
-          <div class="text-[11px] text-white/60 mt-1">CT-es ativos</div>
+          <div id="kpiSaldoSub" class="text-[11px] text-white/60 mt-1">CT-es ativos</div>
         </div>
       </section>
 
@@ -275,6 +293,100 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- MODAL: GASTOS & CAIXA (SOMENTE DONO / ADMIN) -->
+  <div id="expensesModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden my-auto border border-slate-200">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1.5">
+            <i class="fa-solid fa-lock"></i> Acesso Restrito ao Proprietário
+          </div>
+          <h2 class="text-lg font-bold">Gastos, Pagamentos de Colaboradores & Combustível</h2>
+        </div>
+        <button onclick="closeExpensesModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+
+      <div class="p-5 space-y-5 max-h-[82vh] overflow-y-auto">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="text-xs font-semibold text-slate-500 uppercase">Receita Bruta</div>
+            <div id="expReceita" class="text-xl font-extrabold text-mult-navy mt-1">R$ 0,00</div>
+          </div>
+          <div class="p-4 rounded-xl bg-rose-50 border border-rose-200">
+            <div class="text-xs font-semibold text-rose-700 uppercase">Total de Gastos</div>
+            <div id="expTotalGastos" class="text-xl font-extrabold text-rose-700 mt-1">R$ 0,00</div>
+          </div>
+          <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+            <div class="text-xs font-semibold text-emerald-700 uppercase">Saldo Líquido</div>
+            <div id="expSaldoLiquido" class="text-xl font-extrabold text-emerald-700 mt-1">R$ 0,00</div>
+          </div>
+        </div>
+
+        <form onsubmit="saveExpense(event)" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="text-xs font-bold text-mult-navy uppercase">Registrar Novo Gasto</div>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Categoria *</label>
+              <select id="expCategoria" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+                <option value="colaborador">Pagamento Colaborador</option>
+                <option value="combustivel">Combustível</option>
+                <option value="manutencao">Manutenção / Peças</option>
+                <option value="pedagio">Pedágio / Rota</option>
+                <option value="outros">Outros</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Valor (R$) *</label>
+              <input type="text" inputmode="decimal" id="expValor" required placeholder="0,00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Data *</label>
+              <input type="date" id="expData" required class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Referência (CT-e / Placa)</label>
+              <input type="text" id="expReferencia" placeholder="Ex.: PRG0001 ou Gol G2" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            </div>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-3">
+            <input type="text" id="expDescricao" required placeholder="Descrição (Ex.: Diária William, Diesel posto X, Troca óleo...)" class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white">
+            <button type="submit" class="px-5 py-2 rounded-lg bg-mult-orange hover:bg-mult-orangeHover text-white font-bold text-sm shrink-0">
+              <i class="fa-solid fa-plus mr-1"></i> Lançar Gasto
+            </button>
+          </div>
+        </form>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-bold text-slate-700 uppercase">Lançamentos</div>
+          <select id="expFilterCategoria" onchange="renderExpensesList()" class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-semibold">
+            <option value="ALL">Todas as categorias</option>
+            <option value="colaborador">Pagamento Colaborador</option>
+            <option value="combustivel">Combustível</option>
+            <option value="manutencao">Manutenção / Peças</option>
+            <option value="pedagio">Pedágio / Rota</option>
+            <option value="outros">Outros</option>
+          </select>
+        </div>
+
+        <div class="overflow-x-auto border border-slate-200 rounded-xl">
+          <table class="w-full text-left border-collapse text-xs min-w-[680px]">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 uppercase">
+                <th class="py-2.5 px-3">Data</th>
+                <th class="py-2.5 px-3">Categoria</th>
+                <th class="py-2.5 px-3">Descrição</th>
+                <th class="py-2.5 px-3">Ref.</th>
+                <th class="py-2.5 px-3 text-right">Valor</th>
+                <th class="py-2.5 px-3 text-right">Ação</th>
+              </tr>
+            </thead>
+            <tbody id="expensesTableBody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- MODAL: BAIXA -->
@@ -462,7 +574,7 @@
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Valor da Entrega (R$)</label>
-            <input type="number" id="newValorFrete" step="0.01" min="0" placeholder="Ex.: 200.00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
+            <input type="text" inputmode="decimal" id="newValorFrete" placeholder="Ex.: 200,00" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">CPF do Parceiro</label>
@@ -591,8 +703,17 @@
       'CAN': { label: 'Cancelado', cls: 'bg-zinc-200 text-zinc-700 border-zinc-300', icon: 'fa-circle-xmark' },
     };
 
+    const EXPENSE_LABELS = {
+      colaborador: 'Pagamento Colaborador',
+      combustivel: 'Combustível',
+      manutencao: 'Manutenção / Peças',
+      pedagio: 'Pedágio / Rota',
+      outros: 'Outros',
+    };
+
     let AUTH = JSON.parse(localStorage.getItem('mult_auth') || 'null');
     let deliveries = [];
+    let expenses = [];
     let currentMainPhotoBase64 = '';
     let currentExtraPhotoBase64 = '';
     let CONF_FOTO_NF = '';
@@ -600,6 +721,20 @@
     let barcodeStream = null;
     let barcodeTimer = null;
     let toastTimer;
+
+    function isOwnerAdmin() {
+      return AUTH?.usuario?.role === 'admin';
+    }
+
+    function parseMoney(raw) {
+      if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+      const cleaned = String(raw || '0')
+        .replace(/[^\d,.-]/g, '')
+        .replace(/\.(?=\d{3}(?:,|$))/g, '')
+        .replace(',', '.');
+      const num = Number.parseFloat(cleaned);
+      return Number.isFinite(num) ? num : 0;
+    }
 
     function authHeaders() {
       return {
@@ -631,6 +766,7 @@
     document.getElementById('closeSidebarBtn').addEventListener('click', () => toggleSidebar(false));
 
     function mapFromApi(item) {
+      const rawFrete = item.valor_frete ?? item.frete ?? item.valor ?? 0;
       return {
         id: String(item.id),
         cte: item.cte,
@@ -640,7 +776,7 @@
         city: item.cidade || '',
         driver: item.colaborador || '',
         route: item.rota || item.placa || '',
-        freightValue: Number(item.valor_frete || 0),
+        freightValue: parseMoney(rawFrete),
         partnerCpf: item.parceiro_cpf || '',
         chaveNfe: item.chave_nfe || '',
         volumes: item.volumes || '',
@@ -668,8 +804,26 @@
       const rows = await res.json();
       deliveries = rows.map(mapFromApi);
       applySessionUI();
+
+      if (isOwnerAdmin()) {
+        await loadExpenses();
+      } else {
+        expenses = [];
+      }
+
       updateKPIs();
       renderTable();
+    }
+
+    async function loadExpenses() {
+      try {
+        const res = await fetch(`${API}/despesas`, { headers: authHeaders() });
+        if (!res.ok) { expenses = []; return; }
+        const data = await res.json();
+        expenses = Array.isArray(data) ? data : [];
+      } catch {
+        expenses = [];
+      }
     }
 
     async function submitLogin(e) {
@@ -698,7 +852,9 @@
 
     function logoutApp() {
       AUTH = null;
+      expenses = [];
       localStorage.removeItem('mult_auth');
+      closeExpensesModal();
       document.getElementById('loginModal').classList.remove('hidden');
     }
 
@@ -709,6 +865,8 @@
       document.getElementById('sessionUserName').textContent = u.nome;
       document.getElementById('sessionUserMeta').textContent = `${isAdmin ? 'ADM' : 'Parceiro'} • ${u.cpf}`;
       document.getElementById('btnGerarParceiro').classList.toggle('hidden', !u.pode_gerar_parceiro);
+      document.getElementById('ownerFinanceSection').classList.toggle('hidden', !isAdmin);
+      document.getElementById('btnGastosTop').classList.toggle('hidden', !isAdmin);
       document.getElementById('btnNovaEntregaTop').style.display = isAdmin ? '' : 'none';
       document.querySelectorAll('button[onclick="openNewDeliveryModal()"]').forEach(b => b.style.display = isAdmin ? '' : 'none');
     }
@@ -722,16 +880,105 @@
         .filter(d => !d.cancelado)
         .reduce((acc, d) => acc + Number(d.freightValue || 0), 0);
 
+      const totalGastos = isOwnerAdmin()
+        ? expenses.reduce((acc, g) => acc + parseMoney(g.valor), 0)
+        : 0;
+      const saldo = receita - totalGastos;
+
       document.getElementById('kpiTotal').textContent = deliveries.length;
       document.getElementById('kpi01').textContent = c01;
       document.getElementById('kpi02').textContent = c02;
       document.getElementById('kpi03').textContent = c03;
       document.getElementById('kpiPend').textContent = pend;
       document.getElementById('kpiReceita').textContent = formatBRL(receita);
+      document.getElementById('kpiSaldoSub').textContent = isOwnerAdmin()
+        ? `Gastos: ${formatBRL(totalGastos)} • Líquido: ${formatBRL(saldo)}`
+        : 'CT-es ativos';
+      document.getElementById('navExpensesBadge').textContent = formatBRL(totalGastos);
+
       document.getElementById('navCount01').textContent = c01;
       document.getElementById('navCount02').textContent = c02;
       document.getElementById('navCount03').textContent = c03;
       document.getElementById('navCountPend').textContent = pend;
+    }
+
+    async function openExpensesModal() {
+      if (!isOwnerAdmin()) return showToast('Acesso restrito ao proprietário.', 'error');
+      await loadExpenses();
+      document.getElementById('expData').value = new Date().toISOString().slice(0, 10);
+      renderExpensesList();
+      const m = document.getElementById('expensesModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeExpensesModal() {
+      const m = document.getElementById('expensesModal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    function renderExpensesList() {
+      const cat = document.getElementById('expFilterCategoria').value;
+      const receita = deliveries.filter(d => !d.cancelado).reduce((acc, d) => acc + Number(d.freightValue || 0), 0);
+      const totalGastos = expenses.reduce((acc, g) => acc + parseMoney(g.valor), 0);
+
+      document.getElementById('expReceita').textContent = formatBRL(receita);
+      document.getElementById('expTotalGastos').textContent = formatBRL(totalGastos);
+      document.getElementById('expSaldoLiquido').textContent = formatBRL(receita - totalGastos);
+
+      const list = expenses.filter(g => cat === 'ALL' || g.categoria === cat);
+      const tbody = document.getElementById('expensesTableBody');
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-slate-400">Nenhum gasto lançado.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(g => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-3 whitespace-nowrap">${g.data || '-'}</td>
+          <td class="py-2.5 px-3 whitespace-nowrap font-semibold text-mult-navy">${EXPENSE_LABELS[g.categoria] || g.categoria}</td>
+          <td class="py-2.5 px-3">${g.descricao}</td>
+          <td class="py-2.5 px-3 whitespace-nowrap text-slate-500">${g.referencia || '—'}</td>
+          <td class="py-2.5 px-3 whitespace-nowrap text-right font-bold text-rose-700">${formatBRL(g.valor)}</td>
+          <td class="py-2.5 px-3 whitespace-nowrap text-right">
+            <button onclick="deleteExpense('${g.id}')" class="text-rose-600 hover:underline font-semibold">Excluir</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function saveExpense(e) {
+      e.preventDefault();
+      if (!isOwnerAdmin()) return;
+      const payload = {
+        categoria: document.getElementById('expCategoria').value,
+        valor: parseMoney(document.getElementById('expValor').value),
+        data: document.getElementById('expData').value,
+        referencia: document.getElementById('expReferencia').value.trim(),
+        descricao: document.getElementById('expDescricao').value.trim(),
+      };
+      const res = await fetch(`${API}/despesas`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.erro || 'Erro ao lançar gasto.', 'error');
+      document.getElementById('expValor').value = '';
+      document.getElementById('expReferencia').value = '';
+      document.getElementById('expDescricao').value = '';
+      await loadExpenses();
+      updateKPIs();
+      renderExpensesList();
+      showToast('Gasto registrado!', 'success');
+    }
+
+    async function deleteExpense(id) {
+      if (!isOwnerAdmin()) return;
+      const res = await fetch(`${API}/despesas/${id}`, { method: 'DELETE', headers: authHeaders() });
+      if (!res.ok) return showToast('Erro ao excluir gasto.', 'error');
+      await loadExpenses();
+      updateKPIs();
+      renderExpensesList();
+      showToast('Gasto removido.', 'success');
     }
 
     function applyFilter(code) { document.getElementById('statusFilter').value = code; renderTable(); }
@@ -743,7 +990,7 @@
       const empty = document.getElementById('emptyState');
       const q = (document.getElementById('searchInput').value || '').toLowerCase().trim();
       const filter = document.getElementById('statusFilter').value;
-      const isAdmin = AUTH?.usuario?.role === 'admin';
+      const isAdmin = isOwnerAdmin();
 
       const filtered = deliveries.filter(d => {
         if (filter === 'PEND' && !['04', '05', '06'].includes(d.status)) return false;
@@ -820,7 +1067,7 @@
       document.getElementById('newCity').value = d.city;
       document.getElementById('newDriver').value = d.driver;
       document.getElementById('newRoute').value = d.route;
-      document.getElementById('newValorFrete').value = d.freightValue || '';
+      document.getElementById('newValorFrete').value = d.freightValue ? String(d.freightValue).replace('.', ',') : '';
       document.getElementById('newPartnerCpf').value = d.partnerCpf;
       document.getElementById('newChaveNfe').value = d.chaveNfe;
       document.getElementById('newVolumes').value = d.volumes;
@@ -979,6 +1226,7 @@
     async function saveNewDelivery(e) {
       e.preventDefault();
       const editId = document.getElementById('editDeliveryId').value;
+      const valorFrete = parseMoney(document.getElementById('newValorFrete').value);
       const payload = {
         cte: document.getElementById('newCte').value.trim(),
         nota_fiscal: document.getElementById('newNf').value.trim(),
@@ -986,7 +1234,8 @@
         cidade: document.getElementById('newCity').value.trim(),
         colaborador: document.getElementById('newDriver').value.trim(),
         rota: document.getElementById('newRoute').value.trim(),
-        valor_frete: document.getElementById('newValorFrete').value || 0,
+        valor_frete: valorFrete,
+        frete: valorFrete,
         parceiro_cpf: document.getElementById('newPartnerCpf').value.trim(),
         chave_nfe: document.getElementById('newChaveNfe').value.trim(),
         volumes: document.getElementById('newVolumes').value.trim(),
@@ -1257,7 +1506,7 @@
     async function openChatModal() {
       const m = document.getElementById('chatModal');
       m.classList.remove('hidden'); m.classList.add('flex');
-      const isAdmin = AUTH?.usuario?.role === 'admin';
+      const isAdmin = isOwnerAdmin();
       document.getElementById('chatPartnerSelectWrap').classList.toggle('hidden', !isAdmin);
       if (isAdmin) {
         const res = await fetch(`${API}/parceiros`, { headers: authHeaders() });
@@ -1268,7 +1517,7 @@
     }
     function closeChatModal() { const m = document.getElementById('chatModal'); m.classList.add('hidden'); m.classList.remove('flex'); }
     async function loadChat() {
-      const isAdmin = AUTH?.usuario?.role === 'admin';
+      const isAdmin = isOwnerAdmin();
       const pCpf = isAdmin ? document.getElementById('chatPartnerSelect').value : '';
       const res = await fetch(`${API}/chat${pCpf ? `?parceiro_cpf=${encodeURIComponent(pCpf)}` : ''}`, { headers: authHeaders() });
       const msgs = res.ok ? await res.json() : [];
@@ -1280,7 +1529,7 @@
     }
     async function sendChatMessage(e) {
       e.preventDefault();
-      const isAdmin = AUTH?.usuario?.role === 'admin';
+      const isAdmin = isOwnerAdmin();
       const input = document.getElementById('chatInput');
       const res = await fetch(`${API}/chat`, {
         method: 'POST',
