@@ -858,39 +858,36 @@
           const byTag = (parent, tag) => {
             const root = parent || xmlDoc;
             const ns = root.getElementsByTagNameNS('*', tag);
-            if (ns && ns.length) return Array.from(ns);
-            return Array.from(root.getElementsByTagName(tag));
+            return ns && ns.length ? Array.from(ns) : Array.from(root.getElementsByTagName(tag));
           };
           const textOf = (parent, tag) => byTag(parent, tag)[0]?.textContent?.trim() || '';
 
           const infNFe = byTag(xmlDoc, 'infNFe')[0] || xmlDoc;
           const ide = byTag(infNFe, 'ide')[0];
           const dest = byTag(infNFe, 'dest')[0];
-          const transp = byTag(infNFe, 'transp')[0];
-          const vol = transp ? byTag(transp, 'vol')[0] : null;
+          const enderDest = dest ? byTag(dest, 'enderDest')[0] : null;
+          const vol = byTag(infNFe, 'vol')[0];
 
           const nNF = textOf(ide, 'nNF');
           const xNome = textOf(dest, 'xNome');
-          const xMun = textOf(dest, 'xMun');
-          const uf = textOf(dest, 'UF');
+          const xMun = textOf(enderDest || dest, 'xMun');
+          const uf = textOf(enderDest || dest, 'UF');
           const qVol = vol ? textOf(vol, 'qVol') : '';
           const pesoB = vol ? (textOf(vol, 'pesoB') || textOf(vol, 'pesoL')) : '';
 
-          let chNFe = textOf(xmlDoc, 'chNFe');
-          if (!chNFe && infNFe.getAttribute) {
-            const idAttr = infNFe.getAttribute('Id') || '';
-            const match = idAttr.match(/\d{44}/);
-            if (match) chNFe = match[0];
-          }
+          const chNFeRaw = textOf(xmlDoc, 'chNFe') || textOf(xmlDoc, 'Id') || infNFe.getAttribute?.('Id') || '';
+          const chNFe = chNFeRaw.replace(/\D/g, '').slice(0, 44);
 
           const detNodes = byTag(infNFe, 'det');
           NFE_ITEMS = detNodes.map(det => {
             const prod = byTag(det, 'prod')[0] || det;
+            const qRaw = textOf(prod, 'qCom') || '0';
+            const qNum = Number(qRaw);
             return {
               codigo: textOf(prod, 'cProd'),
               descricao: textOf(prod, 'xProd') || 'Item sem descrição',
               unidade: textOf(prod, 'uCom') || 'UN',
-              quantidade: textOf(prod, 'qCom') || '0',
+              quantidade: Number.isFinite(qNum) ? String(qNum) : qRaw,
               valor_unitario: textOf(prod, 'vUnCom') || '0',
             };
           });
@@ -898,8 +895,8 @@
           if (nNF) document.getElementById('newNf').value = nNF;
           if (xNome) document.getElementById('newRecipient').value = xNome;
           if (xMun || uf) document.getElementById('newCity').value = uf ? `${xMun}-${uf}` : xMun;
-          if (chNFe) document.getElementById('newChaveNfe').value = chNFe.replace(/\D/g, '').slice(0, 44);
-          if (qVol) document.getElementById('newVolumes').value = `${qVol} vol`;
+          if (chNFe) document.getElementById('newChaveNfe').value = chNFe;
+          if (qVol) document.getElementById('newVolumes').value = `${Number(qVol) || qVol} vol`;
           if (pesoB) document.getElementById('newPesoKg').value = pesoB;
 
           renderNfeItemsPreview();
