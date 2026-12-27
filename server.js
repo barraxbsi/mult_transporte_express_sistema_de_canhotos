@@ -9,6 +9,7 @@ const DB_FILE = path.join(DATA_DIR, "banco_entregas.json");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const HTML_FILE = path.join(__dirname, "index.html");
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
+const OWNER_CPF = normalizeCpf(process.env.OWNER_CPF || "05020716219");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -38,6 +39,21 @@ function normalizeCpf(val) {
   return String(val || "").replace(/\D/g, "");
 }
 
+function parseMoney(raw) {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  if (raw === null || raw === undefined || raw === "") return 0;
+  const cleaned = String(raw)
+    .replace(/[^\d,.-]/g, "")
+    .replace(/\.(?=\d{3}(?:,|$))/g, "")
+    .replace(",", ".");
+  const num = Number.parseFloat(cleaned);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function isOwner(session) {
+  return Boolean(session && session.role === "admin" && normalizeCpf(session.cpf) === OWNER_CPF);
+}
+
 function gerarProximoCte(entregas, sigla = "PRG") {
   const prefixo = String(sigla || "PRG").toUpperCase().replace(/[^A-Z]/g, "") || "PRG";
   let maior = 0;
@@ -58,6 +74,7 @@ function loadInitialDB() {
   return {
     entregas: [],
     ocorrencias: [],
+    despesas: [],
     usuarios: [...DEFAULT_ADMINS],
     mensagens: [],
   };
@@ -72,6 +89,7 @@ function readDB() {
   const db = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
   db.entregas = Array.isArray(db.entregas) ? db.entregas : [];
   db.ocorrencias = Array.isArray(db.ocorrencias) ? db.ocorrencias : [];
+  db.despesas = Array.isArray(db.despesas) ? db.despesas : [];
   db.mensagens = Array.isArray(db.mensagens) ? db.mensagens : [];
   db.usuarios = Array.isArray(db.usuarios) && db.usuarios.length ? db.usuarios : [...DEFAULT_ADMINS];
 
@@ -114,7 +132,7 @@ function sendJSON(res, status, payload) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
   });
   res.end(JSON.stringify(payload));
@@ -154,7 +172,7 @@ function saveBase64Image(base64Data, prefix) {
   if (header.includes("png")) ext = ".png";
   else if (header.includes("webp")) ext = ".webp";
   const safePrefix = String(prefix || "canhoto").replace(/[^a-zA-Z0-9_-]/g, "_");
-  const fileName = `${safePrefix}_${Date.now()}${ext}`;
+  const fileName = `${safePrefix}_${Date.now()}_${crypto.randomBytes(3).toString("hex")}${ext}`;
   fs.writeFileSync(path.join(UPLOAD_DIR, fileName), Buffer.from(raw, "base64"));
   return `/uploads/${fileName}`;
 }
@@ -237,6 +255,63 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, { usuario: session });
   }
 
+  // GASTOS RESTRITOS (SOMENTE DONO / PROPRIETÁRIO)
+  if (req.method === "GET" && url.pathname === "/despesas") {
+    if (!isOwner(session)) {
+      return sendJSON(res, 403, { erro: "Acesso restrito ao proprietário." });
+    }
+    const db = readDB();
+    return sendJSON(res, 200, db.despesas);
+  }
+
+  if (req.method === "POST" && url.pathname === "/despesas") {
+    if (!isOwner(session)) {
+      return sendJSON(res, 403, { erro: "Acesso restrito ao proprietário." });
+    }
+    try {
+      const body = await readBody(req);
+      const valor = parseMoney(body.valor);
+      const descricao = String(body.descricao || "").trim();
+      if (valor <= 0 || !descricao) {
+        return sendJSON(res, 400, { erro: "Informe descrição e valor maior que zero." });
+      }
+
+      const db = readDB();
+      const novaDespesa = {
+        id: db.despesas.length ? Math.max(...db.despesas.map((d) => Number(d.id) || 0)) + 1 : 1,
+        categoria: String(body.categoria || "outros").trim(),
+        valor,
+        data: String(body.data || new Date().toISOString().slice(0, 10)).trim(),
+        referencia: String(body.referencia || "").trim(),
+        descricao,
+        criado_por: normalizeCpf(session.cpf),
+        criado_em: new Date().toISOString(),
+      };
+
+      db.despesas.unshift(novaDespesa);
+      writeDB(db);
+      return sendJSON(res, 201, novaDespesa);
+    } catch {
+      return sendJSON(res, 400, { erro: "Dados de despesa inválidos." });
+    }
+  }
+
+  const delDespesaMatch = url.pathname.match(/^\/despesas\/(\d+)$/);
+  if (req.method === "DELETE" && delDespesaMatch) {
+    if (!isOwner(session)) {
+      return sendJSON(res, 403, { erro: "Acesso restrito ao proprietário." });
+    }
+    const id = Number(delDespesaMatch[1]);
+    const db = readDB();
+    const antes = db.despesas.length;
+    db.despesas = db.despesas.filter((d) => Number(d.id) !== id);
+    if (db.despesas.length === antes) {
+      return sendJSON(res, 404, { erro: "Despesa não encontrada." });
+    }
+    writeDB(db);
+    return sendJSON(res, 200, { ok: true });
+  }
+
   // Listar parceiros (apenas ADM)
   if (req.method === "GET" && url.pathname === "/parceiros") {
     if (session.role !== "admin") return sendJSON(res, 403, { erro: "Acesso negado." });
@@ -313,6 +388,7 @@ const server = http.createServer(async (req, res) => {
       const ultima = ultimas[0] || {};
       return {
         ...e,
+        valor_frete: parseMoney(e.valor_frete ?? e.frete ?? e.valor ?? 0),
         foto_canhoto: ultima.caminho_foto_canhoto || null,
         foto_avaria: ultima.caminho_foto_avaria || null,
         recebedor_nome: ultima.recebedor_nome || "",
@@ -362,6 +438,8 @@ const server = http.createServer(async (req, res) => {
         return sendJSON(res, 400, { erro: `CT-e ${cteFinal} já cadastrado.` });
       }
 
+      const valorFrete = parseMoney(body.valor_frete ?? body.frete ?? body.valor ?? 0);
+
       const nova = {
         id: db.entregas.length ? Math.max(...db.entregas.map((e) => e.id)) + 1 : 1,
         cte: cteFinal,
@@ -370,10 +448,15 @@ const server = http.createServer(async (req, res) => {
         cidade: body.cidade || "",
         rota: body.rota || "",
         tipo_frete: body.tipo_frete || "CIF",
+        valor_frete: valorFrete,
         colaborador: body.colaborador || "",
         placa: body.placa || "",
         parceiro: body.parceiro || "",
         parceiro_cpf: normalizeCpf(body.parceiro_cpf || ""),
+        chave_nfe: String(body.chave_nfe || "").replace(/\D/g, "").slice(0, 44),
+        volumes: String(body.volumes || "").trim(),
+        peso_kg: String(body.peso_kg || "").trim(),
+        itens_nfe: Array.isArray(body.itens_nfe) ? body.itens_nfe : [],
         status_codigo: "06",
         cancelado: false,
         atualizado_em: new Date().toISOString(),
@@ -398,15 +481,68 @@ const server = http.createServer(async (req, res) => {
     if (!entrega) return sendJSON(res, 404, { erro: "Entrega não encontrada." });
     if (entrega.cancelado) return sendJSON(res, 400, { erro: "CT-e cancelado não pode ser editado." });
 
-    const campos = ["nota_fiscal", "destinatario", "cidade", "rota", "tipo_frete", "colaborador", "placa", "parceiro"];
+    const campos = ["nota_fiscal", "destinatario", "cidade", "rota", "tipo_frete", "colaborador", "placa", "parceiro", "volumes", "peso_kg"];
     for (const c of campos) {
       if (body[c] !== undefined) entrega[c] = String(body[c]).trim();
     }
+    if (body.chave_nfe !== undefined) {
+      entrega.chave_nfe = String(body.chave_nfe).replace(/\D/g, "").slice(0, 44);
+    }
     if (body.parceiro_cpf !== undefined) entrega.parceiro_cpf = normalizeCpf(body.parceiro_cpf);
+    if (Array.isArray(body.itens_nfe)) entrega.itens_nfe = body.itens_nfe;
+
+    const temFrete =
+      Object.prototype.hasOwnProperty.call(body, "valor_frete") ||
+      Object.prototype.hasOwnProperty.call(body, "frete") ||
+      Object.prototype.hasOwnProperty.call(body, "valor");
+    if (temFrete) {
+      entrega.valor_frete = parseMoney(body.valor_frete ?? body.frete ?? body.valor);
+    } else {
+      entrega.valor_frete = parseMoney(entrega.valor_frete ?? entrega.frete ?? 0);
+    }
+
     entrega.editado_por = session.cpf;
     entrega.atualizado_em = new Date().toISOString();
     writeDB(db);
     return sendJSON(res, 200, entrega);
+  }
+
+  // Conferência de carga / NF e avarias (somente ADM)
+  const confMatch = url.pathname.match(/^\/entregas\/(\d+)\/conferencia$/);
+  if (req.method === "POST" && confMatch) {
+    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode conferir carga." });
+    try {
+      const entregaId = Number(confMatch[1]);
+      const body = await readBody(req);
+      const db = readDB();
+      const entrega = db.entregas.find((e) => e.id === entregaId);
+      if (!entrega) return sendJSON(res, 404, { erro: "Entrega não encontrada." });
+
+      const fotoNf = saveBase64Image(body.foto_nf, `nf_conf_${entregaId}`);
+      const avarias = Array.isArray(body.avarias)
+        ? body.avarias.map((av, i) => ({
+            item: String(av.item || "").trim(),
+            quantidade_avariada: String(av.quantidade_avariada || "").trim(),
+            descricao: String(av.descricao || "").trim(),
+            foto_item: saveBase64Image(av.foto_item, `avaria_item_${entregaId}_${i}`),
+          }))
+        : [];
+
+      entrega.foto_nf_conferencia = fotoNf || entrega.foto_nf_conferencia || null;
+      entrega.volumes_conferidos = String(body.volumes_conferidos || entrega.volumes || "").trim();
+      entrega.avarias_conferencia = avarias;
+      entrega.conferencia_obs = String(body.observacao || "").trim();
+      entrega.conferido_em = new Date().toISOString();
+      entrega.atualizado_em = new Date().toISOString();
+
+      writeDB(db);
+      return sendJSON(res, 200, { ok: true, entrega });
+    } catch (err) {
+      if (err.message === "PAYLOAD_TOO_LARGE") {
+        return sendJSON(res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
+      }
+      return sendJSON(res, 400, { erro: "Erro ao salvar conferência." });
+    }
   }
 
   // Cancelar CT-e (somente ADM)
