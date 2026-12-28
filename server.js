@@ -9,6 +9,11 @@ const DB_FILE = path.join(DATA_DIR, "banco_entregas.json");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const HTML_FILE = path.join(__dirname, "index.html");
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
+
+function normalizeCpf(val) {
+  return String(val || "").replace(/\D/g, "");
+}
+
 const OWNER_CPF = normalizeCpf(process.env.OWNER_CPF || "05020716219");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -34,10 +39,6 @@ const DEFAULT_ADMINS = [
     ativo: true,
   },
 ];
-
-function normalizeCpf(val) {
-  return String(val || "").replace(/\D/g, "");
-}
 
 function parseMoney(raw) {
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
@@ -245,7 +246,6 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Todas as rotas abaixo exigem sessão válida
   const session = getSession(req);
   if (!session) {
     return sendJSON(res, 401, { erro: "Faça login para continuar." });
@@ -255,7 +255,7 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, { usuario: session });
   }
 
-  // GASTOS RESTRITOS (SOMENTE DONO / PROPRIETÁRIO)
+  // GASTOS RESTRITOS (SOMENTE PROPRIETÁRIO)
   if (req.method === "GET" && url.pathname === "/despesas") {
     if (!isOwner(session)) {
       return sendJSON(res, 403, { erro: "Acesso restrito ao proprietário." });
@@ -312,7 +312,7 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, { ok: true });
   }
 
-  // Listar parceiros (apenas ADM)
+  // Parceiros
   if (req.method === "GET" && url.pathname === "/parceiros") {
     if (session.role !== "admin") return sendJSON(res, 403, { erro: "Acesso negado." });
     const db = readDB();
@@ -322,12 +322,9 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, parceiros);
   }
 
-  // Gerar login de parceiro (somente ADM principal)
   if (req.method === "POST" && url.pathname === "/parceiros") {
     if (session.role !== "admin" || !session.pode_gerar_parceiro) {
-      return sendJSON(res, 403, {
-        erro: "Apenas o ADM principal pode gerar logins de parceiros.",
-      });
+      return sendJSON(res, 403, { erro: "Apenas o ADM principal pode gerar logins de parceiros." });
     }
     try {
       const body = await readBody(req);
@@ -335,16 +332,13 @@ const server = http.createServer(async (req, res) => {
       const senha = String(body.senha || "").trim();
       const nome = String(body.nome || "").trim();
       const parceiroNome = String(body.parceiro_nome || nome).trim();
-
       if (!cpfLimpo || !senha || !nome) {
         return sendJSON(res, 400, { erro: "Nome, CPF e senha do parceiro são obrigatórios." });
       }
-
       const db = readDB();
       if (db.usuarios.some((u) => normalizeCpf(u.cpf) === cpfLimpo)) {
         return sendJSON(res, 409, { erro: "Já existe usuário com esse CPF." });
       }
-
       const novoParceiro = {
         id: `parc-${Date.now()}`,
         nome,
@@ -357,7 +351,6 @@ const server = http.createServer(async (req, res) => {
         criado_por: session.cpf,
         criado_em: new Date().toISOString(),
       };
-
       db.usuarios.push(novoParceiro);
       writeDB(db);
       const { senha: _, ...safe } = novoParceiro;
@@ -367,7 +360,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Consultar próximo CT-e automático (ex.: PRG0001)
+  // Próximo CT-e
   if (req.method === "GET" && url.pathname === "/entregas/proximo-cte") {
     if (session.role !== "admin") return sendJSON(res, 403, { erro: "Acesso negado." });
     const db = readDB();
@@ -375,7 +368,7 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, { cte: gerarProximoCte(db.entregas, sigla) });
   }
 
-  // Listar entregas (ADM e Parceiro podem ver)
+  // Listar entregas
   if (req.method === "GET" && url.pathname === "/entregas") {
     const db = readDB();
     const status = url.searchParams.get("status");
@@ -416,11 +409,10 @@ const server = http.createServer(async (req, res) => {
           (e.destinatario || "").toLowerCase().includes(busca)
       );
     }
-
     return sendJSON(res, 200, lista);
   }
 
-  // Cadastrar entrega (somente ADM) - gera CT-e PRG0001+ se vazio
+  // Cadastrar entrega (somente equipe admin)
   if (req.method === "POST" && url.pathname === "/entregas") {
     if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode cadastrar CT-e." });
     try {
@@ -429,17 +421,12 @@ const server = http.createServer(async (req, res) => {
       if (!body.nota_fiscal || !body.destinatario) {
         return sendJSON(res, 400, { erro: "Nota Fiscal e Destinatário são obrigatórios." });
       }
-
       const cteFinal =
         String(body.cte || "").trim().toUpperCase() ||
         gerarProximoCte(db.entregas, body.sigla || "PRG");
-
       if (db.entregas.some((e) => String(e.cte).toUpperCase() === cteFinal)) {
         return sendJSON(res, 400, { erro: `CT-e ${cteFinal} já cadastrado.` });
       }
-
-      const valorFrete = parseMoney(body.valor_frete ?? body.frete ?? body.valor ?? 0);
-
       const nova = {
         id: db.entregas.length ? Math.max(...db.entregas.map((e) => e.id)) + 1 : 1,
         cte: cteFinal,
@@ -448,7 +435,7 @@ const server = http.createServer(async (req, res) => {
         cidade: body.cidade || "",
         rota: body.rota || "",
         tipo_frete: body.tipo_frete || "CIF",
-        valor_frete: valorFrete,
+        valor_frete: parseMoney(body.valor_frete ?? body.frete ?? body.valor ?? 0),
         colaborador: body.colaborador || "",
         placa: body.placa || "",
         parceiro: body.parceiro || "",
@@ -461,7 +448,6 @@ const server = http.createServer(async (req, res) => {
         cancelado: false,
         atualizado_em: new Date().toISOString(),
       };
-
       db.entregas.unshift(nova);
       writeDB(db);
       return sendJSON(res, 201, nova);
@@ -470,7 +456,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Editar CT-e (somente ADM)
+  // Editar CT-e (somente equipe admin)
   const editMatch = url.pathname.match(/^\/entregas\/(\d+)$/);
   if (req.method === "PATCH" && editMatch) {
     if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode editar CT-e." });
@@ -485,9 +471,7 @@ const server = http.createServer(async (req, res) => {
     for (const c of campos) {
       if (body[c] !== undefined) entrega[c] = String(body[c]).trim();
     }
-    if (body.chave_nfe !== undefined) {
-      entrega.chave_nfe = String(body.chave_nfe).replace(/\D/g, "").slice(0, 44);
-    }
+    if (body.chave_nfe !== undefined) entrega.chave_nfe = String(body.chave_nfe).replace(/\D/g, "").slice(0, 44);
     if (body.parceiro_cpf !== undefined) entrega.parceiro_cpf = normalizeCpf(body.parceiro_cpf);
     if (Array.isArray(body.itens_nfe)) entrega.itens_nfe = body.itens_nfe;
 
@@ -495,11 +479,9 @@ const server = http.createServer(async (req, res) => {
       Object.prototype.hasOwnProperty.call(body, "valor_frete") ||
       Object.prototype.hasOwnProperty.call(body, "frete") ||
       Object.prototype.hasOwnProperty.call(body, "valor");
-    if (temFrete) {
-      entrega.valor_frete = parseMoney(body.valor_frete ?? body.frete ?? body.valor);
-    } else {
-      entrega.valor_frete = parseMoney(entrega.valor_frete ?? entrega.frete ?? 0);
-    }
+    entrega.valor_frete = temFrete
+      ? parseMoney(body.valor_frete ?? body.frete ?? body.valor)
+      : parseMoney(entrega.valor_frete ?? entrega.frete ?? 0);
 
     entrega.editado_por = session.cpf;
     entrega.atualizado_em = new Date().toISOString();
@@ -507,7 +489,7 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, entrega);
   }
 
-  // Conferência de carga / NF e avarias (somente ADM)
+  // Conferência de carga (somente equipe admin)
   const confMatch = url.pathname.match(/^\/entregas\/(\d+)\/conferencia$/);
   if (req.method === "POST" && confMatch) {
     if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode conferir carga." });
@@ -534,18 +516,15 @@ const server = http.createServer(async (req, res) => {
       entrega.conferencia_obs = String(body.observacao || "").trim();
       entrega.conferido_em = new Date().toISOString();
       entrega.atualizado_em = new Date().toISOString();
-
       writeDB(db);
       return sendJSON(res, 200, { ok: true, entrega });
     } catch (err) {
-      if (err.message === "PAYLOAD_TOO_LARGE") {
-        return sendJSON(res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
-      }
+      if (err.message === "PAYLOAD_TOO_LARGE") return sendJSON(res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
       return sendJSON(res, 400, { erro: "Erro ao salvar conferência." });
     }
   }
 
-  // Cancelar CT-e (somente ADM)
+  // Cancelar CT-e (somente equipe admin)
   const cancelMatch = url.pathname.match(/^\/entregas\/(\d+)\/cancelar$/);
   if (req.method === "POST" && cancelMatch) {
     if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode cancelar CT-e." });
@@ -572,15 +551,16 @@ const server = http.createServer(async (req, res) => {
       caminho_foto_avaria: null,
       data_ocorrencia: new Date().toISOString(),
     });
-
     writeDB(db);
     return sendJSON(res, 200, { mensagem: "CT-e cancelado.", entrega });
   }
 
-  // Dar baixa (somente ADM)
+  // Dar baixa / adicionar canhoto (SOMENTE equipe admin; parceiro apenas baixa/salva no dispositivo)
   const baixaMatch = url.pathname.match(/^\/entregas\/(\d+)\/baixa$/);
   if (req.method === "POST" && baixaMatch) {
-    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode dar baixa." });
+    if (session.role !== "admin") {
+      return sendJSON(res, 403, { erro: "Apenas a equipe interna pode adicionar ou alterar canhoto." });
+    }
     try {
       const entregaId = Number(baixaMatch[1]);
       const body = await readBody(req);
@@ -601,23 +581,22 @@ const server = http.createServer(async (req, res) => {
         observacao: body.observacao || "",
         caminho_foto_canhoto,
         caminho_foto_avaria,
+        registrado_por_cpf: normalizeCpf(session.cpf),
+        registrado_por_nome: session.nome,
         data_ocorrencia: new Date().toISOString(),
       };
-
       db.ocorrencias.push(ocorrencia);
       entrega.status_codigo = ocorrencia.codigo_ocorrencia;
       entrega.atualizado_em = new Date().toISOString();
       writeDB(db);
       return sendJSON(res, 200, { mensagem: "Baixa salva!", ocorrencia });
     } catch (err) {
-      if (err.message === "PAYLOAD_TOO_LARGE") {
-        return sendJSON(res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
-      }
+      if (err.message === "PAYLOAD_TOO_LARGE") return sendJSON(res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
       return sendJSON(res, 500, { erro: "Erro ao registrar baixa." });
     }
   }
 
-  // Chat Parceiro <-> ADMs
+  // Chat
   if (req.method === "GET" && url.pathname === "/chat") {
     const db = readDB();
     const parceiroCpf = normalizeCpf(url.searchParams.get("parceiro_cpf") || "");
@@ -635,13 +614,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const texto = String(body.texto || "").trim();
       if (!texto) return sendJSON(res, 400, { erro: "Mensagem vazia." });
-
       const db = readDB();
       const parceiroCpf =
         session.role === "parceiro" ? normalizeCpf(session.cpf) : normalizeCpf(body.parceiro_cpf || "");
-      if (!parceiroCpf) {
-        return sendJSON(res, 400, { erro: "Selecione o parceiro destinatário do chat." });
-      }
+      if (!parceiroCpf) return sendJSON(res, 400, { erro: "Selecione o parceiro destinatário do chat." });
 
       const msg = {
         id: db.mensagens.length ? Math.max(...db.mensagens.map((m) => m.id)) + 1 : 1,

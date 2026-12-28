@@ -39,8 +39,16 @@
     ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
     @media print {
       body * { visibility: hidden; }
-      #printArea, #printArea * { visibility: visible; }
-      #printArea { position: fixed; left: 0; top: 0; width: 100%; background: white; padding: 24px; }
+      #printArea, #printArea *, #printExpensesArea, #printExpensesArea * { visibility: visible; }
+      #printArea, #printExpensesArea {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white;
+        padding: 24px;
+        z-index: 9999;
+      }
       .no-print { display: none !important; }
     }
   </style>
@@ -295,17 +303,22 @@
     </main>
   </div>
 
-  <!-- MODAL: GASTOS & CAIXA (SOMENTE DONO / ADMIN) -->
+  <!-- MODAL: GASTOS & CAIXA -->
   <div id="expensesModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden my-auto border border-slate-200">
-      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between gap-2">
         <div>
           <div class="text-[11px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1.5">
             <i class="fa-solid fa-lock"></i> Acesso Restrito ao Proprietário
           </div>
           <h2 class="text-lg font-bold">Gastos, Pagamentos de Colaboradores & Combustível</h2>
         </div>
-        <button onclick="closeExpensesModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
+        <div class="flex items-center gap-2 no-print">
+          <button type="button" onclick="printExpensesReport()" class="px-3 py-1.5 text-xs font-semibold bg-mult-orange hover:bg-mult-orangeHover text-white rounded-lg transition">
+            <i class="fa-solid fa-print mr-1"></i> Imprimir Relatório
+          </button>
+          <button onclick="closeExpensesModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
+        </div>
       </div>
 
       <div class="p-5 space-y-5 max-h-[82vh] overflow-y-auto">
@@ -437,7 +450,10 @@
             </div>
             <div id="photoPreviewContainer" class="hidden">
               <img id="photoPreviewImg" src="" alt="Preview" class="max-h-52 mx-auto rounded-lg shadow border object-contain bg-white">
-              <button type="button" onclick="clearPhoto(event, 'main')" class="mt-2 text-xs font-semibold text-rose-600 bg-rose-50 px-3 py-1 rounded-full">Remover foto</button>
+              <div class="mt-2 flex items-center justify-center gap-2">
+                <button type="button" onclick="clearPhoto(event, 'main')" class="text-xs font-semibold text-rose-600 bg-rose-50 px-3 py-1 rounded-full">Remover foto</button>
+                <button type="button" onclick="event.stopPropagation(); downloadCanhotoFile(currentMainPhotoBase64, 'canhoto_preview.jpg')" class="text-xs font-semibold text-mult-navy bg-slate-200 px-3 py-1 rounded-full">Baixar cópia</button>
+              </div>
             </div>
           </div>
         </div>
@@ -460,7 +476,7 @@
     </div>
   </div>
 
-  <!-- MODAL: RECEBER CARGA / CONFERÊNCIA DA NF -->
+  <!-- MODAL: CONFERÊNCIA -->
   <div id="conferenciaModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/65 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
     <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden my-auto border border-slate-200">
       <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
@@ -470,10 +486,8 @@
         </div>
         <button onclick="closeConferenciaModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
       </div>
-
       <form onsubmit="saveConferencia(event)" class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
         <input type="hidden" id="confDeliveryId">
-
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Volumes Conferidos</label>
@@ -484,13 +498,11 @@
             <input type="text" id="confObs" placeholder="Ex.: Conferido no descarregamento" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
           </div>
         </div>
-
         <div>
           <label class="block text-xs font-bold text-mult-navy uppercase mb-1.5">Foto da Nota Fiscal (Conferência) *</label>
           <input type="file" id="confFotoNfInput" accept="image/*" capture="environment" required onchange="handleConfNfPhoto(event)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-mult-navy file:text-white file:font-semibold">
           <img id="confFotoNfPreview" src="" alt="Preview NF" class="hidden mt-2 max-h-48 rounded-lg border object-contain bg-slate-50">
         </div>
-
         <div class="border-t border-slate-200 pt-3 space-y-3">
           <div class="flex items-center justify-between">
             <label class="text-xs font-bold text-amber-700 uppercase">Ocorrências de Avaria (Itens)</label>
@@ -500,7 +512,6 @@
           </div>
           <div id="avariasContainer" class="space-y-3"></div>
         </div>
-
         <div class="pt-3 border-t border-slate-200 flex justify-end gap-2">
           <button type="button" onclick="closeConferenciaModal()" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
           <button type="submit" class="px-5 py-2 text-sm font-bold text-white bg-mult-orange hover:bg-mult-orangeHover rounded-lg">Salvar Conferência</button>
@@ -521,7 +532,6 @@
       </div>
       <form id="newDeliveryForm" onsubmit="saveNewDelivery(event)" class="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
         <input type="hidden" id="editDeliveryId">
-
         <div class="flex flex-wrap gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
           <label class="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-mult-navy text-white text-xs font-bold hover:bg-mult-navyLight transition">
             <i class="fa-solid fa-file-code"></i>
@@ -534,7 +544,6 @@
           </button>
           <span id="nfeImportStatus" class="self-center text-xs text-slate-500"></span>
         </div>
-
         <div id="barcodeScannerBox" class="hidden p-3 rounded-xl border border-slate-300 bg-slate-950 text-white space-y-2">
           <video id="barcodeVideo" class="w-full max-h-52 rounded-lg bg-black object-cover" playsinline muted></video>
           <div class="flex justify-between items-center text-xs">
@@ -542,7 +551,6 @@
             <button type="button" onclick="stopBarcodeScan()" class="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 font-semibold">Fechar câmera</button>
           </div>
         </div>
-
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Nº CT-e (Automático)</label>
@@ -612,12 +620,15 @@
   <!-- MODAL: VER CANHOTO -->
   <div id="viewCanhotoModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
     <div id="printArea" class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden my-auto border border-slate-200">
-      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between gap-2">
         <div>
           <div class="text-[11px] uppercase tracking-wider text-mult-orange font-bold">Comprovante Digital</div>
           <h2 id="viewCanhotoTitle" class="text-lg font-bold">CT-e #000000</h2>
         </div>
         <div class="flex items-center gap-2 no-print">
+          <button id="btnDownloadCanhotoModal" data-id="" onclick="downloadCurrentCanhoto(this.dataset.id)" class="px-3 py-1.5 text-xs font-semibold bg-mult-orange hover:bg-mult-orangeHover text-white rounded-lg">
+            <i class="fa-solid fa-download mr-1"></i> Salvar no Dispositivo
+          </button>
           <button onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold bg-white/10 hover:bg-white/20 rounded-lg"><i class="fa-solid fa-print mr-1"></i> Imprimir</button>
           <button onclick="closeViewCanhotoModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
         </div>
@@ -685,6 +696,47 @@
     </div>
   </div>
 
+  <!-- ÁREA DE IMPRESSÃO: RELATÓRIO DE GASTOS -->
+  <div id="printExpensesArea" class="hidden bg-white text-slate-900">
+    <div class="flex items-start justify-between border-b-2 border-mult-navy pb-4 mb-5">
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider text-mult-orange">MULT Transporte Express</div>
+        <h1 class="text-2xl font-extrabold text-mult-navy">Relatório de Gastos & Caixa</h1>
+        <p id="printExpMeta" class="text-xs text-slate-500 mt-1"></p>
+      </div>
+      <div class="text-right text-xs text-slate-500">
+        <div>Unidade Paragominas-PA</div>
+        <div id="printExpGeneratedAt"></div>
+      </div>
+    </div>
+    <div class="grid grid-cols-3 gap-3 mb-5 text-xs">
+      <div class="p-3 rounded-lg border border-slate-300">
+        <div class="text-slate-500 uppercase font-semibold">Receita Bruta</div>
+        <div id="printExpReceita" class="text-lg font-extrabold text-mult-navy mt-1">R$ 0,00</div>
+      </div>
+      <div class="p-3 rounded-lg border border-rose-300">
+        <div class="text-rose-700 uppercase font-semibold">Total de Gastos</div>
+        <div id="printExpTotal" class="text-lg font-extrabold text-rose-700 mt-1">R$ 0,00</div>
+      </div>
+      <div class="p-3 rounded-lg border border-emerald-300">
+        <div class="text-emerald-700 uppercase font-semibold">Saldo Líquido</div>
+        <div id="printExpSaldo" class="text-lg font-extrabold text-emerald-700 mt-1">R$ 0,00</div>
+      </div>
+    </div>
+    <table class="w-full text-left border-collapse text-xs">
+      <thead>
+        <tr class="bg-slate-100 text-slate-700 uppercase border-b border-slate-300">
+          <th class="py-2 px-3">Data</th>
+          <th class="py-2 px-3">Categoria</th>
+          <th class="py-2 px-3">Descrição</th>
+          <th class="py-2 px-3">Ref.</th>
+          <th class="py-2 px-3 text-right">Valor</th>
+        </tr>
+      </thead>
+      <tbody id="printExpTableBody" class="divide-y divide-slate-200"></tbody>
+    </table>
+  </div>
+
   <!-- TOAST -->
   <div id="toast" class="fixed bottom-5 right-5 z-[60] flex items-center gap-3 bg-mult-navy text-white px-4 py-3 rounded-xl shadow-xl border border-white/10 translate-y-24 opacity-0 transition-all duration-300">
     <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400 text-lg"></i>
@@ -722,9 +774,7 @@
     let barcodeTimer = null;
     let toastTimer;
 
-    function isOwnerAdmin() {
-      return AUTH?.usuario?.role === 'admin';
-    }
+    function isOwnerAdmin() { return AUTH?.usuario?.role === 'admin'; }
 
     function parseMoney(raw) {
       if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
@@ -805,11 +855,8 @@
       deliveries = rows.map(mapFromApi);
       applySessionUI();
 
-      if (isOwnerAdmin()) {
-        await loadExpenses();
-      } else {
-        expenses = [];
-      }
+      if (isOwnerAdmin()) await loadExpenses();
+      else expenses = [];
 
       updateKPIs();
       renderTable();
@@ -863,7 +910,7 @@
       if (!u) return;
       const isAdmin = u.role === 'admin';
       document.getElementById('sessionUserName').textContent = u.nome;
-      document.getElementById('sessionUserMeta').textContent = `${isAdmin ? 'ADM' : 'Parceiro'} • ${u.cpf}`;
+      document.getElementById('sessionUserMeta').textContent = `${isAdmin ? 'Equipe ADM' : 'Parceiro'} • ${u.cpf}`;
       document.getElementById('btnGerarParceiro').classList.toggle('hidden', !u.pode_gerar_parceiro);
       document.getElementById('ownerFinanceSection').classList.toggle('hidden', !isAdmin);
       document.getElementById('btnGastosTop').classList.toggle('hidden', !isAdmin);
@@ -876,13 +923,8 @@
       const c02 = deliveries.filter(d => d.status === '02').length;
       const c03 = deliveries.filter(d => d.status === '03').length;
       const pend = deliveries.filter(d => ['04', '05', '06'].includes(d.status)).length;
-      const receita = deliveries
-        .filter(d => !d.cancelado)
-        .reduce((acc, d) => acc + Number(d.freightValue || 0), 0);
-
-      const totalGastos = isOwnerAdmin()
-        ? expenses.reduce((acc, g) => acc + parseMoney(g.valor), 0)
-        : 0;
+      const receita = deliveries.filter(d => !d.cancelado).reduce((acc, d) => acc + Number(d.freightValue || 0), 0);
+      const totalGastos = isOwnerAdmin() ? expenses.reduce((acc, g) => acc + parseMoney(g.valor), 0) : 0;
       const saldo = receita - totalGastos;
 
       document.getElementById('kpiTotal').textContent = deliveries.length;
@@ -981,6 +1023,42 @@
       showToast('Gasto removido.', 'success');
     }
 
+    function printExpensesReport() {
+      if (!isOwnerAdmin()) return showToast("Acesso restrito ao proprietário.", "error");
+      const cat = document.getElementById("expFilterCategoria")?.value || "ALL";
+      const list = expenses.filter((g) => cat === "ALL" || g.categoria === cat);
+      const receita = deliveries.filter((d) => !d.cancelado).reduce((acc, d) => acc + Number(d.freightValue || 0), 0);
+      const totalGastos = list.reduce((acc, g) => acc + parseMoney(g.valor), 0);
+
+      document.getElementById("printExpMeta").textContent =
+        `Filtro: ${cat === "ALL" ? "Todas as categorias" : (EXPENSE_LABELS[cat] || cat)} • Responsável: ${AUTH?.usuario?.nome || "ADM"}`;
+      document.getElementById("printExpGeneratedAt").textContent = `Gerado em ${new Date().toLocaleString("pt-BR")}`;
+      document.getElementById("printExpReceita").textContent = formatBRL(receita);
+      document.getElementById("printExpTotal").textContent = formatBRL(totalGastos);
+      document.getElementById("printExpSaldo").textContent = formatBRL(receita - totalGastos);
+
+      document.getElementById("printExpTableBody").innerHTML = list.length
+        ? list.map((g) => `
+            <tr>
+              <td class="py-2 px-3 whitespace-nowrap">${g.data || "-"}</td>
+              <td class="py-2 px-3 whitespace-nowrap font-semibold">${EXPENSE_LABELS[g.categoria] || g.categoria}</td>
+              <td class="py-2 px-3">${g.descricao}</td>
+              <td class="py-2 px-3 whitespace-nowrap">${g.referencia || "—"}</td>
+              <td class="py-2 px-3 whitespace-nowrap text-right font-bold">${formatBRL(g.valor)}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="5" class="py-6 text-center text-slate-500">Nenhum gasto no filtro selecionado.</td></tr>`;
+
+      const area = document.getElementById("printExpensesArea");
+      area.classList.remove("hidden");
+      const cleanup = () => {
+        area.classList.add("hidden");
+        window.removeEventListener("afterprint", cleanup);
+      };
+      window.addEventListener("afterprint", cleanup);
+      window.print();
+    }
+
     function applyFilter(code) { document.getElementById('statusFilter').value = code; renderTable(); }
     function setFilterAndClose(code) { applyFilter(code); toggleSidebar(false); }
     function clearFilters() { document.getElementById('searchInput').value = ''; applyFilter('ALL'); }
@@ -1005,6 +1083,7 @@
 
       tbody.innerHTML = filtered.map(d => {
         const meta = STATUS_META[d.status] || STATUS_META['06'];
+        const hasImg = Boolean(d.photo || d.fotoNfConf || d.extraPhoto);
         return `
           <tr class="hover:bg-slate-50/90 transition ${d.cancelado ? 'opacity-60' : ''}">
             <td class="py-3 px-4 whitespace-nowrap">
@@ -1027,15 +1106,16 @@
               </span>
             </td>
             <td class="py-3 px-4 text-center whitespace-nowrap">
-              ${d.photo || d.fotoNfConf
-                ? `<button onclick="openViewCanhotoModal('${d.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold"><i class="fa-solid fa-image"></i> Ver Foto</button>`
+              ${hasImg
+                ? `<button onclick="openViewCanhotoModal('${d.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold"><i class="fa-solid fa-image"></i> Ver / Baixar</button>`
                 : `<span class="text-xs text-slate-400">Pendente</span>`}
             </td>
             <td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
-              ${isAdmin && !d.cancelado ? `
-                <button onclick="openConferenciaModal('${d.id}')" class="px-2.5 py-1.5 rounded-lg bg-mult-navy hover:bg-mult-navyLight text-white text-xs font-semibold">Receber</button>
-                <button onclick="openBaixaModal('${d.id}')" class="px-3 py-1.5 rounded-lg bg-mult-orange hover:bg-mult-orangeHover text-white text-xs font-bold">Dar Baixa</button>
-                <button onclick="openEditDeliveryModal('${d.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Editar</button>
+              ${!d.cancelado ? `
+                ${isAdmin ? `<button onclick="openConferenciaModal('${d.id}')" class="px-2.5 py-1.5 rounded-lg bg-mult-navy hover:bg-mult-navyLight text-white text-xs font-semibold">Receber</button>` : ''}
+                ${isAdmin ? `<button onclick="openBaixaModal('${d.id}')" class="px-3 py-1.5 rounded-lg bg-mult-orange hover:bg-mult-orangeHover text-white text-xs font-bold">Dar Baixa</button>` : ''}
+                ${isAdmin ? `<button onclick="openEditDeliveryModal('${d.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Editar</button>` : ''}
+                <button onclick="openViewCanhotoModal('${d.id}')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Canhoto</button>
               ` : `<button onclick="openViewCanhotoModal('${d.id}')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Detalhes</button>`}
             </td>
           </tr>
@@ -1044,6 +1124,7 @@
     }
 
     function openNewDeliveryModal() {
+      if (!isOwnerAdmin()) return showToast('Apenas a equipe interna pode cadastrar CT-e.', 'error');
       NFE_ITEMS = [];
       document.getElementById('editDeliveryId').value = '';
       document.getElementById('newDeliveryModalTitle').textContent = 'Nova Entrega / CT-e';
@@ -1056,6 +1137,7 @@
     }
 
     function openEditDeliveryModal(id) {
+      if (!isOwnerAdmin()) return showToast('Apenas a equipe interna pode editar CT-e.', 'error');
       const d = deliveries.find(x => x.id === id);
       if (!d) return;
       NFE_ITEMS = Array.isArray(d.itensNfe) ? [...d.itensNfe] : [];
@@ -1098,35 +1180,27 @@
         try {
           const rawXml = String(reader.result || '').replace(/^\uFEFF/, '');
           const xmlDoc = new DOMParser().parseFromString(rawXml, 'text/xml');
-          if (xmlDoc.getElementsByTagName('parsererror').length) {
-            return showToast('XML malformado ou inválido.', 'error');
-          }
-
+          if (xmlDoc.getElementsByTagName('parsererror').length) return showToast('XML malformado ou inválido.', 'error');
           const byTag = (parent, tag) => {
             const root = parent || xmlDoc;
             const ns = root.getElementsByTagNameNS('*', tag);
             return ns && ns.length ? Array.from(ns) : Array.from(root.getElementsByTagName(tag));
           };
           const textOf = (parent, tag) => byTag(parent, tag)[0]?.textContent?.trim() || '';
-
           const infNFe = byTag(xmlDoc, 'infNFe')[0] || xmlDoc;
           const ide = byTag(infNFe, 'ide')[0];
           const dest = byTag(infNFe, 'dest')[0];
           const enderDest = dest ? byTag(dest, 'enderDest')[0] : null;
           const vol = byTag(infNFe, 'vol')[0];
-
           const nNF = textOf(ide, 'nNF');
           const xNome = textOf(dest, 'xNome');
           const xMun = textOf(enderDest || dest, 'xMun');
           const uf = textOf(enderDest || dest, 'UF');
           const qVol = vol ? textOf(vol, 'qVol') : '';
           const pesoB = vol ? (textOf(vol, 'pesoB') || textOf(vol, 'pesoL')) : '';
+          const chNFe = (textOf(xmlDoc, 'chNFe') || textOf(xmlDoc, 'Id') || infNFe.getAttribute?.('Id') || '').replace(/\D/g, '').slice(0, 44);
 
-          const chNFeRaw = textOf(xmlDoc, 'chNFe') || textOf(xmlDoc, 'Id') || infNFe.getAttribute?.('Id') || '';
-          const chNFe = chNFeRaw.replace(/\D/g, '').slice(0, 44);
-
-          const detNodes = byTag(infNFe, 'det');
-          NFE_ITEMS = detNodes.map(det => {
+          NFE_ITEMS = byTag(infNFe, 'det').map(det => {
             const prod = byTag(det, 'prod')[0] || det;
             const qRaw = textOf(prod, 'qCom') || '0';
             const qNum = Number(qRaw);
@@ -1147,14 +1221,8 @@
           if (pesoB) document.getElementById('newPesoKg').value = pesoB;
 
           renderNfeItemsPreview();
-          const statusEl = document.getElementById('nfeImportStatus');
-          statusEl.textContent = NFE_ITEMS.length
-            ? `XML carregado (${NFE_ITEMS.length} itens)`
-            : 'XML lido, mas sem tags <det>/<prod> de itens';
-          showToast(
-            NFE_ITEMS.length ? `XML carregado com ${NFE_ITEMS.length} itens.` : 'XML lido sem itens.',
-            NFE_ITEMS.length ? 'success' : 'error'
-          );
+          document.getElementById('nfeImportStatus').textContent = NFE_ITEMS.length ? `XML carregado (${NFE_ITEMS.length} itens)` : 'XML lido sem itens';
+          showToast(NFE_ITEMS.length ? `XML carregado com ${NFE_ITEMS.length} itens.` : 'XML lido sem itens.', NFE_ITEMS.length ? 'success' : 'error');
         } catch {
           showToast('Não foi possível ler esse XML.', 'error');
         }
@@ -1166,15 +1234,8 @@
       const box = document.getElementById('nfeItemsPreview');
       if (!NFE_ITEMS.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
       box.classList.remove('hidden');
-      box.innerHTML = `
-        <div class="font-bold text-mult-navy mb-1.5">Itens importados (${NFE_ITEMS.length})</div>
-        <div class="space-y-1">
-          ${NFE_ITEMS.map(it => `<div class="flex justify-between gap-2 border-b border-slate-200/70 pb-1">
-            <span class="truncate">${it.descricao}</span>
-            <strong class="shrink-0">${it.quantidade} ${it.unidade}</strong>
-          </div>`).join('')}
-        </div>
-      `;
+      box.innerHTML = `<div class="font-bold text-mult-navy mb-1.5">Itens importados (${NFE_ITEMS.length})</div>` +
+        NFE_ITEMS.map(it => `<div class="flex justify-between gap-2 border-b border-slate-200/70 pb-1"><span class="truncate">${it.descricao}</span><strong class="shrink-0">${it.quantidade} ${it.unidade}</strong></div>`).join('');
     }
 
     async function startBarcodeScan() {
@@ -1225,6 +1286,7 @@
 
     async function saveNewDelivery(e) {
       e.preventDefault();
+      if (!isOwnerAdmin()) return showToast('Apenas a equipe interna pode salvar CT-e.', 'error');
       const editId = document.getElementById('editDeliveryId').value;
       const valorFrete = parseMoney(document.getElementById('newValorFrete').value);
       const payload = {
@@ -1272,6 +1334,7 @@
     }
 
     function openBaixaModal(id) {
+      if (!isOwnerAdmin()) return showToast('Apenas a equipe interna pode adicionar canhoto.', 'error');
       const d = deliveries.find(x => x.id === id);
       if (!d) return;
       currentMainPhotoBase64 = '';
@@ -1327,6 +1390,7 @@
 
     async function saveBaixa(e) {
       e.preventDefault();
+      if (!isOwnerAdmin()) return showToast('Apenas a equipe interna pode adicionar canhoto.', 'error');
       const id = document.getElementById('baixaDeliveryId').value;
       const res = await fetch(`${API}/entregas/${id}/baixa`, {
         method: 'POST',
@@ -1348,6 +1412,7 @@
     }
 
     function openConferenciaModal(id) {
+      if (!isOwnerAdmin()) return showToast('Apenas a equipe interna pode conferir carga.', 'error');
       const d = deliveries.find(x => x.id === id);
       if (!d) return;
       CONF_FOTO_NF = '';
@@ -1412,6 +1477,7 @@
 
     async function saveConferencia(e) {
       e.preventDefault();
+      if (!isOwnerAdmin()) return;
       const id = document.getElementById('confDeliveryId').value;
       const avarias = Array.from(document.querySelectorAll('#avariasContainer .avaria-row')).map(row => ({
         item: row.querySelector('.av-item').value.trim(),
@@ -1437,6 +1503,42 @@
       showToast('Conferência e avarias salvas!', 'success');
     }
 
+    async function downloadCanhotoFile(url, filename = "canhoto.jpg") {
+      if (!url) return showToast("Nenhuma foto disponível para baixar.", "error");
+      try {
+        if (url.startsWith("data:")) {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          return showToast("Canhoto salvo no dispositivo!", "success");
+        }
+        const resp = await fetch(url);
+        const blob = await resp.blob();
+        const ext = blob.type.includes("png") ? "png" : blob.type.includes("webp") ? "webp" : "jpg";
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = filename.replace(/\.\w+$/, `.${ext}`);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+        showToast("Canhoto salvo no dispositivo!", "success");
+      } catch {
+        window.open(url, "_blank");
+      }
+    }
+
+    function downloadCurrentCanhoto(id) {
+      const d = deliveries.find((x) => x.id === id);
+      if (!d) return;
+      const imgUrl = d.photo || d.fotoNfConf || d.extraPhoto;
+      downloadCanhotoFile(imgUrl, `canhoto_CTE_${d.cte}_NF_${d.nf}.jpg`);
+    }
+
     function openViewCanhotoModal(id) {
       const d = deliveries.find(x => x.id === id);
       if (!d) return;
@@ -1454,6 +1556,12 @@
             ${d.itensNfe.map(it => `<div class="flex justify-between border-b border-slate-100 pb-1"><span>${it.descricao}</span><strong>${it.quantidade} ${it.unidade}</strong></div>`).join('')}
           </div>`
         : '';
+
+      const dlBtn = document.getElementById("btnDownloadCanhotoModal");
+      if (dlBtn) {
+        dlBtn.dataset.id = d.id;
+        dlBtn.classList.toggle("hidden", !(d.photo || d.fotoNfConf || d.extraPhoto));
+      }
 
       document.getElementById('viewCanhotoTitle').textContent = `CT-e #${d.cte} • NF ${d.nf}`;
       document.getElementById('viewCanhotoBody').innerHTML = `
