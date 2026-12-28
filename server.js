@@ -40,6 +40,21 @@ const DEFAULT_ADMINS = [
   },
 ];
 
+const DEFAULT_PARTNERS = [
+  {
+    id: "parc-adonai",
+    nome: "ADONAI TRANSPORTE E LOGISTICA LTDA",
+    parceiro_nome: "ADONAI TRANSPORTE E LOGISTICA LTDA",
+    cpf: "46670476000130",
+    cidade: "Tucuruí/PA",
+    senha: String(process.env.PARC_ADONAI_PASS || "adonai123"),
+    role: "parceiro",
+    pode_gerar_parceiro: false,
+    ativo: true,
+    criado_em: "2026-12-27T00:00:00.000Z",
+  },
+];[cite: 4]
+
 function parseMoney(raw) {
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
   if (raw === null || raw === undefined || raw === "") return 0;
@@ -76,7 +91,7 @@ function loadInitialDB() {
     entregas: [],
     ocorrencias: [],
     despesas: [],
-    usuarios: [...DEFAULT_ADMINS],
+    usuarios: [...DEFAULT_ADMINS, ...DEFAULT_PARTNERS],
     mensagens: [],
   };
 }
@@ -92,18 +107,29 @@ function readDB() {
   db.ocorrencias = Array.isArray(db.ocorrencias) ? db.ocorrencias : [];
   db.despesas = Array.isArray(db.despesas) ? db.despesas : [];
   db.mensagens = Array.isArray(db.mensagens) ? db.mensagens : [];
-  db.usuarios = Array.isArray(db.usuarios) && db.usuarios.length ? db.usuarios : [...DEFAULT_ADMINS];
+  db.usuarios = Array.isArray(db.usuarios) && db.usuarios.length
+    ? db.usuarios
+    : [...DEFAULT_ADMINS, ...DEFAULT_PARTNERS];
 
   for (const adm of DEFAULT_ADMINS) {
-    if (!db.usuarios.some((u) => u.cpf === adm.cpf)) {
+    if (!db.usuarios.some((u) => normalizeCpf(u.cpf) === normalizeCpf(adm.cpf))) {
       db.usuarios.push(adm);
     }
   }
+
+  for (const parc of DEFAULT_PARTNERS) {
+    if (!db.usuarios.some((u) => normalizeCpf(u.cpf) === normalizeCpf(parc.cpf))) {
+      db.usuarios.push(parc);
+    }
+  }
+
   return db;
 }
 
 function writeDB(data) {
-  fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
+  const tmpFile = `${DB_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2));
+  fs.renameSync(tmpFile, DB_FILE);
 }
 
 const SESSIONS = new Map();
@@ -214,7 +240,7 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 404, { erro: "Foto não encontrada." });
   }
 
-  // Login por CPF + senha
+  // Login por CPF/CNPJ + senha
   if (req.method === "POST" && url.pathname === "/auth/login") {
     try {
       const body = await readBody(req);
@@ -226,7 +252,7 @@ const server = http.createServer(async (req, res) => {
         (u) => u.ativo !== false && normalizeCpf(u.cpf) === cpfLimpo && String(u.senha) === senha
       );
       if (!user) {
-        return sendJSON(res, 401, { erro: "CPF ou senha inválidos." });
+        return sendJSON(res, 401, { erro: "CPF/CNPJ ou senha inválidos." });
       }
 
       const token = createSession(user);
@@ -333,11 +359,11 @@ const server = http.createServer(async (req, res) => {
       const nome = String(body.nome || "").trim();
       const parceiroNome = String(body.parceiro_nome || nome).trim();
       if (!cpfLimpo || !senha || !nome) {
-        return sendJSON(res, 400, { erro: "Nome, CPF e senha do parceiro são obrigatórios." });
+        return sendJSON(res, 400, { erro: "Nome, CPF/CNPJ e senha do parceiro são obrigatórios." });
       }
       const db = readDB();
       if (db.usuarios.some((u) => normalizeCpf(u.cpf) === cpfLimpo)) {
-        return sendJSON(res, 409, { erro: "Já existe usuário com esse CPF." });
+        return sendJSON(res, 409, { erro: "Já existe usuário com esse CPF/CNPJ." });
       }
       const novoParceiro = {
         id: `parc-${Date.now()}`,
@@ -379,11 +405,26 @@ const server = http.createServer(async (req, res) => {
         .filter((o) => o.entrega_id === e.id)
         .sort((a, b) => b.id - a.id);
       const ultima = ultimas[0] || {};
+      const historicoFotos = Array.isArray(e.canhotos_historico) ? e.canhotos_historico : [];
+
+      const ultimoCanhoto =
+        ultima.caminho_foto_canhoto ||
+        e.foto_canhoto_atual ||
+        (historicoFotos.find((a) => a.tipo === "canhoto") || {}).url ||
+        null;
+
+      const ultimaAvaria =
+        ultima.caminho_foto_avaria ||
+        e.foto_avaria_atual ||
+        (historicoFotos.find((a) => a.tipo === "avaria") || {}).url ||
+        null;
+
       return {
         ...e,
         valor_frete: parseMoney(e.valor_frete ?? e.frete ?? e.valor ?? 0),
-        foto_canhoto: ultima.caminho_foto_canhoto || null,
-        foto_avaria: ultima.caminho_foto_avaria || null,
+        foto_canhoto: ultimoCanhoto,
+        foto_avaria: ultimaAvaria,
+        canhotos_historico: historicoFotos,
         recebedor_nome: ultima.recebedor_nome || "",
         ultima_obs: ultima.observacao || "",
         historico: ultimas,
@@ -406,7 +447,8 @@ const server = http.createServer(async (req, res) => {
         (e) =>
           (e.cte || "").toLowerCase().includes(busca) ||
           (e.nota_fiscal || "").toLowerCase().includes(busca) ||
-          (e.destinatario || "").toLowerCase().includes(busca)
+          (e.destinatario || "").toLowerCase().includes(busca) ||
+          (e.parceiro || "").toLowerCase().includes(busca)
       );
     }
     return sendJSON(res, 200, lista);
@@ -444,6 +486,9 @@ const server = http.createServer(async (req, res) => {
         volumes: String(body.volumes || "").trim(),
         peso_kg: String(body.peso_kg || "").trim(),
         itens_nfe: Array.isArray(body.itens_nfe) ? body.itens_nfe : [],
+        canhotos_historico: [],
+        foto_canhoto_atual: null,
+        foto_avaria_atual: null,
         status_codigo: "06",
         cancelado: false,
         atualizado_em: new Date().toISOString(),
@@ -555,7 +600,7 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, { mensagem: "CT-e cancelado.", entrega });
   }
 
-  // Dar baixa / adicionar canhoto (SOMENTE equipe admin; parceiro apenas baixa/salva no dispositivo)
+  // Dar baixa / adicionar canhoto (SOMENTE equipe admin)
   const baixaMatch = url.pathname.match(/^\/entregas\/(\d+)\/baixa$/);
   if (req.method === "POST" && baixaMatch) {
     if (session.role !== "admin") {
@@ -586,10 +631,40 @@ const server = http.createServer(async (req, res) => {
         data_ocorrencia: new Date().toISOString(),
       };
       db.ocorrencias.push(ocorrencia);
+
+      const anexos = [];
+      if (caminho_foto_canhoto) {
+        anexos.push({
+          tipo: "canhoto",
+          url: caminho_foto_canhoto,
+          codigo_ocorrencia: ocorrencia.codigo_ocorrencia,
+          recebedor_nome: ocorrencia.recebedor_nome,
+          registrado_por_cpf: ocorrencia.registrado_por_cpf,
+          registrado_por_nome: ocorrencia.registrado_por_nome,
+          data_ocorrencia: ocorrencia.data_ocorrencia,
+        });
+      }
+      if (caminho_foto_avaria) {
+        anexos.push({
+          tipo: "avaria",
+          url: caminho_foto_avaria,
+          codigo_ocorrencia: ocorrencia.codigo_ocorrencia,
+          registrado_por_cpf: ocorrencia.registrado_por_cpf,
+          data_ocorrencia: ocorrencia.data_ocorrencia,
+        });
+      }
+
+      entrega.canhotos_historico = [
+        ...anexos,
+        ...(Array.isArray(entrega.canhotos_historico) ? entrega.canhotos_historico : []),
+      ];
+      if (caminho_foto_canhoto) entrega.foto_canhoto_atual = caminho_foto_canhoto;
+      if (caminho_foto_avaria) entrega.foto_avaria_atual = caminho_foto_avaria;
+
       entrega.status_codigo = ocorrencia.codigo_ocorrencia;
       entrega.atualizado_em = new Date().toISOString();
       writeDB(db);
-      return sendJSON(res, 200, { mensagem: "Baixa salva!", ocorrencia });
+      return sendJSON(res, 200, { mensagem: "Baixa salva!", ocorrencia, entrega });
     } catch (err) {
       if (err.message === "PAYLOAD_TOO_LARGE") return sendJSON(res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
       return sendJSON(res, 500, { erro: "Erro ao registrar baixa." });
