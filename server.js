@@ -6,9 +6,14 @@ const crypto = require("crypto");
 const PORT = Number(process.env.PORT || 8000);
 const DATA_DIR = process.env.DATA_DIR || __dirname;
 const DB_FILE = path.join(DATA_DIR, "banco_entregas.json");
+const SESSIONS_FILE = path.join(DATA_DIR, "sessoes.json");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const HTML_FILE = path.join(__dirname, "index.html");
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const ALLOWED_ORIGIN =
+  process.env.ALLOWED_ORIGIN ||
+  "https://mult-transporte-express-sistema-de-skaf.onrender.com";
 
 function normalizeCpf(val) {
   return String(val || "").replace(/\D/g, "");
@@ -19,12 +24,26 @@ const OWNER_CPF = normalizeCpf(process.env.OWNER_CPF || "05020716219");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
+function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
+  const derived = crypto.scryptSync(String(password), salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, stored) {
+  if (!stored || !stored.includes(":")) return false;
+  const [salt, expectedHex] = stored.split(":");
+  const actual = crypto.scryptSync(String(password), salt, 64);
+  const expected = Buffer.from(expectedHex, "hex");
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
 const DEFAULT_ADMINS = [
   {
     id: "adm-principal",
     nome: "Wagner (ADM Principal)",
     cpf: "05020716219",
-    senha: String(process.env.ADM1_PASS || "3121"),
+    senha_hash: hashPassword(process.env.ADM1_PASS || "3121"),
     role: "admin",
     pode_gerar_parceiro: true,
     ativo: true,
@@ -33,7 +52,7 @@ const DEFAULT_ADMINS = [
     id: "adm-secundario",
     nome: "Operador ADM",
     cpf: "037001",
-    senha: String(process.env.ADM2_PASS || "3127"),
+    senha_hash: hashPassword(process.env.ADM2_PASS || "3127"),
     role: "admin",
     pode_gerar_parceiro: false,
     ativo: true,
@@ -47,13 +66,13 @@ const DEFAULT_PARTNERS = [
     parceiro_nome: "ADONAI TRANSPORTE E LOGISTICA LTDA",
     cpf: "46670476000130",
     cidade: "Tucuruí/PA",
-    senha: String(process.env.PARC_ADONAI_PASS || "adonai123"),
+    senha_hash: hashPassword(process.env.PARC_ADONAI_PASS || "adonai123"),
     role: "parceiro",
     pode_gerar_parceiro: false,
     ativo: true,
     criado_em: "2026-12-27T00:00:00.000Z",
   },
-];[cite: 4]
+];
 
 function parseMoney(raw) {
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
@@ -86,6 +105,12 @@ function gerarProximoCte(entregas, sigla = "PRG") {
   return `${prefixo}${String(maior + 1).padStart(4, "0")}`;
 }
 
+function writeAtomicJSON(filePath, data) {
+  const tmpFile = `${filePath}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2));
+  fs.renameSync(tmpFile, filePath);
+}
+
 function loadInitialDB() {
   return {
     entregas: [],
@@ -99,7 +124,7 @@ function loadInitialDB() {
 function readDB() {
   if (!fs.existsSync(DB_FILE)) {
     const initial = loadInitialDB();
-    writeDB(initial);
+    writeAtomicJSON(DB_FILE, initial);
     return initial;
   }
   const db = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
@@ -111,28 +136,53 @@ function readDB() {
     ? db.usuarios
     : [...DEFAULT_ADMINS, ...DEFAULT_PARTNERS];
 
+  let mutated = false;
   for (const adm of DEFAULT_ADMINS) {
     if (!db.usuarios.some((u) => normalizeCpf(u.cpf) === normalizeCpf(adm.cpf))) {
       db.usuarios.push(adm);
+      mutated = true;
     }
   }
-
   for (const parc of DEFAULT_PARTNERS) {
     if (!db.usuarios.some((u) => normalizeCpf(u.cpf) === normalizeCpf(parc.cpf))) {
       db.usuarios.push(parc);
+      mutated = true;
     }
   }
+  if (mutated) writeAtomicJSON(DB_FILE, db);
 
   return db;
 }
 
 function writeDB(data) {
-  const tmpFile = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2));
-  fs.renameSync(tmpFile, DB_FILE);
+  writeAtomicJSON(DB_FILE, data);
 }
 
-const SESSIONS = new Map();
+function readSessionsMap() {
+  try {
+    if (!fs.existsSync(SESSIONS_FILE)) return new Map();
+    const raw = JSON.parse(fs.readFileSync(SESSIONS_FILE, "utf8"));
+    const now = Date.now();
+    const map = new Map();
+    for (const [token, sess] of Object.entries(raw || {})) {
+      if (sess && sess.expira_em > now) map.set(token, sess);
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+const SESSIONS = readSessionsMap();
+
+function persistSessions() {
+  const obj = {};
+  const now = Date.now();
+  for (const [token, sess] of SESSIONS.entries()) {
+    if (sess.expira_em > now) obj[token] = sess;
+  }
+  writeAtomicJSON(SESSIONS_FILE, obj);
+}
 
 function createSession(user) {
   const token = crypto.randomBytes(24).toString("hex");
@@ -144,7 +194,9 @@ function createSession(user) {
     pode_gerar_parceiro: Boolean(user.pode_gerar_parceiro),
     parceiro_nome: user.parceiro_nome || "",
     criado_em: Date.now(),
+    expira_em: Date.now() + SESSION_TTL_MS,
   });
+  persistSessions();
   return token;
 }
 
@@ -152,15 +204,58 @@ function getSession(req) {
   const auth = req.headers["authorization"] || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return null;
-  return SESSIONS.get(token) || null;
+  const sess = SESSIONS.get(token);
+  if (!sess) return null;
+  if (Date.now() > sess.expira_em) {
+    SESSIONS.delete(token);
+    persistSessions();
+    return null;
+  }
+  return sess;
 }
 
-function sendJSON(res, status, payload) {
+const LOGIN_ATTEMPTS = new Map();
+
+function checkLoginRateLimit(key) {
+  const entry = LOGIN_ATTEMPTS.get(key);
+  if (!entry) return { blocked: false };
+  if (Date.now() > entry.until) {
+    LOGIN_ATTEMPTS.delete(key);
+    return { blocked: false };
+  }
+  return {
+    blocked: entry.count >= 5,
+    retryAfterSec: Math.ceil((entry.until - Date.now()) / 1000),
+  };
+}
+
+function recordLoginFailure(key) {
+  const current = LOGIN_ATTEMPTS.get(key) || { count: 0, until: Date.now() + 15 * 60 * 1000 };
+  current.count += 1;
+  current.until = Date.now() + 15 * 60 * 1000;
+  LOGIN_ATTEMPTS.set(key, current);
+}
+
+function clearLoginFailures(key) {
+  LOGIN_ATTEMPTS.delete(key);
+}
+
+function getAllowedOrigin(req) {
+  const origin = req.headers["origin"] || "";
+  if (!origin) return ALLOWED_ORIGIN;
+  if (origin === ALLOWED_ORIGIN || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+    return origin;
+  }
+  return ALLOWED_ORIGIN;
+}
+
+function sendJSON(req, res, status, payload) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Origin": getAllowedOrigin(req),
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "X-Content-Type-Options": "nosniff",
   });
   res.end(JSON.stringify(payload));
 }
@@ -190,17 +285,29 @@ function readBody(req) {
   });
 }
 
+function detectImageExtension(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return ".jpg";
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return ".png";
+  if (buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
+    return ".webp";
+  }
+  return null;
+}
+
 function saveBase64Image(base64Data, prefix) {
   if (!base64Data || typeof base64Data !== "string" || !base64Data.includes("base64,")) {
     return null;
   }
-  const [header, raw] = base64Data.split("base64,");
-  let ext = ".jpg";
-  if (header.includes("png")) ext = ".png";
-  else if (header.includes("webp")) ext = ".webp";
+  const [, raw] = base64Data.split("base64,");
+  const buf = Buffer.from(raw, "base64");
+  const ext = detectImageExtension(buf);
+  if (!ext) {
+    throw new Error("INVALID_IMAGE_TYPE");
+  }
   const safePrefix = String(prefix || "canhoto").replace(/[^a-zA-Z0-9_-]/g, "_");
   const fileName = `${safePrefix}_${Date.now()}_${crypto.randomBytes(3).toString("hex")}${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fileName), Buffer.from(raw, "base64"));
+  fs.writeFileSync(path.join(UPLOAD_DIR, fileName), buf);
   return `/uploads/${fileName}`;
 }
 
@@ -211,52 +318,88 @@ function getMimeType(filePath) {
   return "image/jpeg";
 }
 
+function sanitizeUser(u) {
+  const { senha, senha_hash, ...safe } = u;
+  return safe;
+}
+
 const server = http.createServer(async (req, res) => {
-  if (req.method === "OPTIONS") return sendJSON(res, 200, { ok: true });
+  if (req.method === "OPTIONS") return sendJSON(req, res, 200, { ok: true });
 
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
   if (req.method === "GET" && url.pathname === "/health") {
-    return sendJSON(res, 200, { ok: true, servico: "MULT Transporte Express" });
+    return sendJSON(req, res, 200, { ok: true, servico: "MULT Transporte Express" });
   }
 
   if (req.method === "GET" && url.pathname === "/") {
     if (fs.existsSync(HTML_FILE)) {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      });
       return fs.createReadStream(HTML_FILE).pipe(res);
     }
-    return sendJSON(res, 404, { erro: "index.html não encontrado." });
+    return sendJSON(req, res, 404, { erro: "index.html não encontrado." });
   }
 
   if (req.method === "GET" && url.pathname.startsWith("/uploads/")) {
-    const filePath = path.join(UPLOAD_DIR, path.basename(url.pathname));
+    const fileName = path.basename(url.pathname);
+    const filePath = path.join(UPLOAD_DIR, fileName);
     if (fs.existsSync(filePath)) {
       res.writeHead(200, {
         "Content-Type": getMimeType(filePath),
-        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Origin": getAllowedOrigin(req),
+        "X-Content-Type-Options": "nosniff",
       });
       return fs.createReadStream(filePath).pipe(res);
     }
-    return sendJSON(res, 404, { erro: "Foto não encontrada." });
+    return sendJSON(req, res, 404, { erro: "Foto não encontrada." });
   }
 
-  // Login por CPF/CNPJ + senha
+  // Login por CPF/CNPJ + senha (com rate limit e migração automática de hash)
   if (req.method === "POST" && url.pathname === "/auth/login") {
     try {
       const body = await readBody(req);
       const cpfLimpo = normalizeCpf(body.cpf);
       const senha = String(body.senha || "");
-      const db = readDB();
+      const ip = req.socket.remoteAddress || "local";
+      const rateKey = `${ip}:${cpfLimpo}`;
 
-      const user = db.usuarios.find(
-        (u) => u.ativo !== false && normalizeCpf(u.cpf) === cpfLimpo && String(u.senha) === senha
-      );
-      if (!user) {
-        return sendJSON(res, 401, { erro: "CPF/CNPJ ou senha inválidos." });
+      const limit = checkLoginRateLimit(rateKey);
+      if (limit.blocked) {
+        return sendJSON(req, res, 429, {
+          erro: `Muitas tentativas inválidas. Tente novamente em ${limit.retryAfterSec}s.`,
+        });
       }
 
+      const db = readDB();
+      const user = db.usuarios.find(
+        (u) => u.ativo !== false && normalizeCpf(u.cpf) === cpfLimpo
+      );
+
+      let valid = false;
+      if (user) {
+        if (user.senha_hash) {
+          valid = verifyPassword(senha, user.senha_hash);
+        } else if (typeof user.senha === "string") {
+          valid = user.senha === senha;
+          if (valid) {
+            user.senha_hash = hashPassword(senha);
+            delete user.senha;
+            writeDB(db);
+          }
+        }
+      }
+
+      if (!valid) {
+        recordLoginFailure(rateKey);
+        return sendJSON(req, res, 401, { erro: "CPF/CNPJ ou senha inválidos." });
+      }
+
+      clearLoginFailures(rateKey);
       const token = createSession(user);
-      return sendJSON(res, 200, {
+      return sendJSON(req, res, 200, {
         token,
         usuario: {
           id: user.id,
@@ -268,38 +411,48 @@ const server = http.createServer(async (req, res) => {
         },
       });
     } catch {
-      return sendJSON(res, 400, { erro: "Requisição inválida." });
+      return sendJSON(req, res, 400, { erro: "Requisição inválida." });
     }
   }
 
   const session = getSession(req);
   if (!session) {
-    return sendJSON(res, 401, { erro: "Faça login para continuar." });
+    return sendJSON(req, res, 401, { erro: "Faça login para continuar." });
+  }
+
+  if (req.method === "POST" && url.pathname === "/auth/logout") {
+    const auth = req.headers["authorization"] || "";
+    const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+    if (token) {
+      SESSIONS.delete(token);
+      persistSessions();
+    }
+    return sendJSON(req, res, 200, { ok: true });
   }
 
   if (req.method === "GET" && url.pathname === "/auth/me") {
-    return sendJSON(res, 200, { usuario: session });
+    return sendJSON(req, res, 200, { usuario: session });
   }
 
   // GASTOS RESTRITOS (SOMENTE PROPRIETÁRIO)
   if (req.method === "GET" && url.pathname === "/despesas") {
     if (!isOwner(session)) {
-      return sendJSON(res, 403, { erro: "Acesso restrito ao proprietário." });
+      return sendJSON(req, res, 403, { erro: "Acesso restrito ao proprietário." });
     }
     const db = readDB();
-    return sendJSON(res, 200, db.despesas);
+    return sendJSON(req, res, 200, db.despesas);
   }
 
   if (req.method === "POST" && url.pathname === "/despesas") {
     if (!isOwner(session)) {
-      return sendJSON(res, 403, { erro: "Acesso restrito ao proprietário." });
+      return sendJSON(req, res, 403, { erro: "Acesso restrito ao proprietário." });
     }
     try {
       const body = await readBody(req);
       const valor = parseMoney(body.valor);
       const descricao = String(body.descricao || "").trim();
       if (valor <= 0 || !descricao) {
-        return sendJSON(res, 400, { erro: "Informe descrição e valor maior que zero." });
+        return sendJSON(req, res, 400, { erro: "Informe descrição e valor maior que zero." });
       }
 
       const db = readDB();
@@ -316,41 +469,39 @@ const server = http.createServer(async (req, res) => {
 
       db.despesas.unshift(novaDespesa);
       writeDB(db);
-      return sendJSON(res, 201, novaDespesa);
+      return sendJSON(req, res, 201, novaDespesa);
     } catch {
-      return sendJSON(res, 400, { erro: "Dados de despesa inválidos." });
+      return sendJSON(req, res, 400, { erro: "Dados de despesa inválidos." });
     }
   }
 
   const delDespesaMatch = url.pathname.match(/^\/despesas\/(\d+)$/);
   if (req.method === "DELETE" && delDespesaMatch) {
     if (!isOwner(session)) {
-      return sendJSON(res, 403, { erro: "Acesso restrito ao proprietário." });
+      return sendJSON(req, res, 403, { erro: "Acesso restrito ao proprietário." });
     }
     const id = Number(delDespesaMatch[1]);
     const db = readDB();
     const antes = db.despesas.length;
     db.despesas = db.despesas.filter((d) => Number(d.id) !== id);
     if (db.despesas.length === antes) {
-      return sendJSON(res, 404, { erro: "Despesa não encontrada." });
+      return sendJSON(req, res, 404, { erro: "Despesa não encontrada." });
     }
     writeDB(db);
-    return sendJSON(res, 200, { ok: true });
+    return sendJSON(req, res, 200, { ok: true });
   }
 
   // Parceiros
   if (req.method === "GET" && url.pathname === "/parceiros") {
-    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Acesso negado." });
+    if (session.role !== "admin") return sendJSON(req, res, 403, { erro: "Acesso negado." });
     const db = readDB();
-    const parceiros = db.usuarios
-      .filter((u) => u.role === "parceiro")
-      .map(({ senha, ...safe }) => safe);
-    return sendJSON(res, 200, parceiros);
+    const parceiros = db.usuarios.filter((u) => u.role === "parceiro").map(sanitizeUser);
+    return sendJSON(req, res, 200, parceiros);
   }
 
   if (req.method === "POST" && url.pathname === "/parceiros") {
     if (session.role !== "admin" || !session.pode_gerar_parceiro) {
-      return sendJSON(res, 403, { erro: "Apenas o ADM principal pode gerar logins de parceiros." });
+      return sendJSON(req, res, 403, { erro: "Apenas o ADM principal pode gerar logins de parceiros." });
     }
     try {
       const body = await readBody(req);
@@ -358,19 +509,19 @@ const server = http.createServer(async (req, res) => {
       const senha = String(body.senha || "").trim();
       const nome = String(body.nome || "").trim();
       const parceiroNome = String(body.parceiro_nome || nome).trim();
-      if (!cpfLimpo || !senha || !nome) {
-        return sendJSON(res, 400, { erro: "Nome, CPF/CNPJ e senha do parceiro são obrigatórios." });
+      if (!cpfLimpo || senha.length < 4 || !nome) {
+        return sendJSON(req, res, 400, { erro: "Nome, CPF/CNPJ e senha (mín. 4 chars) são obrigatórios." });
       }
       const db = readDB();
       if (db.usuarios.some((u) => normalizeCpf(u.cpf) === cpfLimpo)) {
-        return sendJSON(res, 409, { erro: "Já existe usuário com esse CPF/CNPJ." });
+        return sendJSON(req, res, 409, { erro: "Já existe usuário com esse CPF/CNPJ." });
       }
       const novoParceiro = {
         id: `parc-${Date.now()}`,
         nome,
         parceiro_nome: parceiroNome,
         cpf: cpfLimpo,
-        senha,
+        senha_hash: hashPassword(senha),
         role: "parceiro",
         pode_gerar_parceiro: false,
         ativo: true,
@@ -379,19 +530,18 @@ const server = http.createServer(async (req, res) => {
       };
       db.usuarios.push(novoParceiro);
       writeDB(db);
-      const { senha: _, ...safe } = novoParceiro;
-      return sendJSON(res, 201, safe);
+      return sendJSON(req, res, 201, sanitizeUser(novoParceiro));
     } catch {
-      return sendJSON(res, 400, { erro: "Dados inválidos." });
+      return sendJSON(req, res, 400, { erro: "Dados inválidos." });
     }
   }
 
   // Próximo CT-e
   if (req.method === "GET" && url.pathname === "/entregas/proximo-cte") {
-    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Acesso negado." });
+    if (session.role !== "admin") return sendJSON(req, res, 403, { erro: "Acesso negado." });
     const db = readDB();
     const sigla = url.searchParams.get("sigla") || "PRG";
-    return sendJSON(res, 200, { cte: gerarProximoCte(db.entregas, sigla) });
+    return sendJSON(req, res, 200, { cte: gerarProximoCte(db.entregas, sigla) });
   }
 
   // Listar entregas
@@ -451,23 +601,23 @@ const server = http.createServer(async (req, res) => {
           (e.parceiro || "").toLowerCase().includes(busca)
       );
     }
-    return sendJSON(res, 200, lista);
+    return sendJSON(req, res, 200, lista);
   }
 
   // Cadastrar entrega (somente equipe admin)
   if (req.method === "POST" && url.pathname === "/entregas") {
-    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode cadastrar CT-e." });
+    if (session.role !== "admin") return sendJSON(req, res, 403, { erro: "Parceiro não pode cadastrar CT-e." });
     try {
       const body = await readBody(req);
       const db = readDB();
       if (!body.nota_fiscal || !body.destinatario) {
-        return sendJSON(res, 400, { erro: "Nota Fiscal e Destinatário são obrigatórios." });
+        return sendJSON(req, res, 400, { erro: "Nota Fiscal e Destinatário são obrigatórios." });
       }
       const cteFinal =
         String(body.cte || "").trim().toUpperCase() ||
         gerarProximoCte(db.entregas, body.sigla || "PRG");
       if (db.entregas.some((e) => String(e.cte).toUpperCase() === cteFinal)) {
-        return sendJSON(res, 400, { erro: `CT-e ${cteFinal} já cadastrado.` });
+        return sendJSON(req, res, 400, { erro: `CT-e ${cteFinal} já cadastrado.` });
       }
       const nova = {
         id: db.entregas.length ? Math.max(...db.entregas.map((e) => e.id)) + 1 : 1,
@@ -495,22 +645,22 @@ const server = http.createServer(async (req, res) => {
       };
       db.entregas.unshift(nova);
       writeDB(db);
-      return sendJSON(res, 201, nova);
+      return sendJSON(req, res, 201, nova);
     } catch {
-      return sendJSON(res, 400, { erro: "JSON inválido." });
+      return sendJSON(req, res, 400, { erro: "JSON inválido." });
     }
   }
 
   // Editar CT-e (somente equipe admin)
   const editMatch = url.pathname.match(/^\/entregas\/(\d+)$/);
   if (req.method === "PATCH" && editMatch) {
-    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode editar CT-e." });
+    if (session.role !== "admin") return sendJSON(req, res, 403, { erro: "Parceiro não pode editar CT-e." });
     const id = Number(editMatch[1]);
     const body = await readBody(req);
     const db = readDB();
     const entrega = db.entregas.find((e) => e.id === id);
-    if (!entrega) return sendJSON(res, 404, { erro: "Entrega não encontrada." });
-    if (entrega.cancelado) return sendJSON(res, 400, { erro: "CT-e cancelado não pode ser editado." });
+    if (!entrega) return sendJSON(req, res, 404, { erro: "Entrega não encontrada." });
+    if (entrega.cancelado) return sendJSON(req, res, 400, { erro: "CT-e cancelado não pode ser editado." });
 
     const campos = ["nota_fiscal", "destinatario", "cidade", "rota", "tipo_frete", "colaborador", "placa", "parceiro", "volumes", "peso_kg"];
     for (const c of campos) {
@@ -531,19 +681,19 @@ const server = http.createServer(async (req, res) => {
     entrega.editado_por = session.cpf;
     entrega.atualizado_em = new Date().toISOString();
     writeDB(db);
-    return sendJSON(res, 200, entrega);
+    return sendJSON(req, res, 200, entrega);
   }
 
   // Conferência de carga (somente equipe admin)
   const confMatch = url.pathname.match(/^\/entregas\/(\d+)\/conferencia$/);
   if (req.method === "POST" && confMatch) {
-    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode conferir carga." });
+    if (session.role !== "admin") return sendJSON(req, res, 403, { erro: "Parceiro não pode conferir carga." });
     try {
       const entregaId = Number(confMatch[1]);
       const body = await readBody(req);
       const db = readDB();
       const entrega = db.entregas.find((e) => e.id === entregaId);
-      if (!entrega) return sendJSON(res, 404, { erro: "Entrega não encontrada." });
+      if (!entrega) return sendJSON(req, res, 404, { erro: "Entrega não encontrada." });
 
       const fotoNf = saveBase64Image(body.foto_nf, `nf_conf_${entregaId}`);
       const avarias = Array.isArray(body.avarias)
@@ -562,22 +712,23 @@ const server = http.createServer(async (req, res) => {
       entrega.conferido_em = new Date().toISOString();
       entrega.atualizado_em = new Date().toISOString();
       writeDB(db);
-      return sendJSON(res, 200, { ok: true, entrega });
+      return sendJSON(req, res, 200, { ok: true, entrega });
     } catch (err) {
-      if (err.message === "PAYLOAD_TOO_LARGE") return sendJSON(res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
-      return sendJSON(res, 400, { erro: "Erro ao salvar conferência." });
+      if (err.message === "INVALID_IMAGE_TYPE") return sendJSON(req, res, 400, { erro: "Envie apenas imagem JPG, PNG ou WEBP." });
+      if (err.message === "PAYLOAD_TOO_LARGE") return sendJSON(req, res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
+      return sendJSON(req, res, 400, { erro: "Erro ao salvar conferência." });
     }
   }
 
   // Cancelar CT-e (somente equipe admin)
   const cancelMatch = url.pathname.match(/^\/entregas\/(\d+)\/cancelar$/);
   if (req.method === "POST" && cancelMatch) {
-    if (session.role !== "admin") return sendJSON(res, 403, { erro: "Parceiro não pode cancelar CT-e." });
+    if (session.role !== "admin") return sendJSON(req, res, 403, { erro: "Parceiro não pode cancelar CT-e." });
     const id = Number(cancelMatch[1]);
     const body = await readBody(req);
     const db = readDB();
     const entrega = db.entregas.find((e) => e.id === id);
-    if (!entrega) return sendJSON(res, 404, { erro: "Entrega não encontrada." });
+    if (!entrega) return sendJSON(req, res, 404, { erro: "Entrega não encontrada." });
 
     entrega.cancelado = true;
     entrega.status_codigo = "CAN";
@@ -597,22 +748,22 @@ const server = http.createServer(async (req, res) => {
       data_ocorrencia: new Date().toISOString(),
     });
     writeDB(db);
-    return sendJSON(res, 200, { mensagem: "CT-e cancelado.", entrega });
+    return sendJSON(req, res, 200, { mensagem: "CT-e cancelado.", entrega });
   }
 
   // Dar baixa / adicionar canhoto (SOMENTE equipe admin)
   const baixaMatch = url.pathname.match(/^\/entregas\/(\d+)\/baixa$/);
   if (req.method === "POST" && baixaMatch) {
     if (session.role !== "admin") {
-      return sendJSON(res, 403, { erro: "Apenas a equipe interna pode adicionar ou alterar canhoto." });
+      return sendJSON(req, res, 403, { erro: "Apenas a equipe interna pode adicionar ou alterar canhoto." });
     }
     try {
       const entregaId = Number(baixaMatch[1]);
       const body = await readBody(req);
       const db = readDB();
       const entrega = db.entregas.find((e) => e.id === entregaId);
-      if (!entrega) return sendJSON(res, 404, { erro: "Entrega não encontrada." });
-      if (entrega.cancelado) return sendJSON(res, 400, { erro: "CT-e cancelado." });
+      if (!entrega) return sendJSON(req, res, 404, { erro: "Entrega não encontrada." });
+      if (entrega.cancelado) return sendJSON(req, res, 400, { erro: "CT-e cancelado." });
 
       const caminho_foto_canhoto = saveBase64Image(body.foto_canhoto, `canhoto_${entregaId}`);
       const caminho_foto_avaria = saveBase64Image(body.foto_avaria, `avaria_${entregaId}`);
@@ -664,10 +815,11 @@ const server = http.createServer(async (req, res) => {
       entrega.status_codigo = ocorrencia.codigo_ocorrencia;
       entrega.atualizado_em = new Date().toISOString();
       writeDB(db);
-      return sendJSON(res, 200, { mensagem: "Baixa salva!", ocorrencia, entrega });
+      return sendJSON(req, res, 200, { mensagem: "Baixa salva!", ocorrencia, entrega });
     } catch (err) {
-      if (err.message === "PAYLOAD_TOO_LARGE") return sendJSON(res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
-      return sendJSON(res, 500, { erro: "Erro ao registrar baixa." });
+      if (err.message === "INVALID_IMAGE_TYPE") return sendJSON(req, res, 400, { erro: "Envie apenas imagem JPG, PNG ou WEBP." });
+      if (err.message === "PAYLOAD_TOO_LARGE") return sendJSON(req, res, 413, { erro: "Imagem muito grande (limite de 15 MB)." });
+      return sendJSON(req, res, 500, { erro: "Erro ao registrar baixa." });
     }
   }
 
@@ -681,18 +833,18 @@ const server = http.createServer(async (req, res) => {
     } else if (parceiroCpf) {
       msgs = msgs.filter((m) => normalizeCpf(m.parceiro_cpf) === parceiroCpf);
     }
-    return sendJSON(res, 200, msgs);
+    return sendJSON(req, res, 200, msgs);
   }
 
   if (req.method === "POST" && url.pathname === "/chat") {
     try {
       const body = await readBody(req);
       const texto = String(body.texto || "").trim();
-      if (!texto) return sendJSON(res, 400, { erro: "Mensagem vazia." });
+      if (!texto) return sendJSON(req, res, 400, { erro: "Mensagem vazia." });
       const db = readDB();
       const parceiroCpf =
         session.role === "parceiro" ? normalizeCpf(session.cpf) : normalizeCpf(body.parceiro_cpf || "");
-      if (!parceiroCpf) return sendJSON(res, 400, { erro: "Selecione o parceiro destinatário do chat." });
+      if (!parceiroCpf) return sendJSON(req, res, 400, { erro: "Selecione o parceiro destinatário do chat." });
 
       const msg = {
         id: db.mensagens.length ? Math.max(...db.mensagens.map((m) => m.id)) + 1 : 1,
@@ -705,13 +857,13 @@ const server = http.createServer(async (req, res) => {
       };
       db.mensagens.push(msg);
       writeDB(db);
-      return sendJSON(res, 201, msg);
+      return sendJSON(req, res, 201, msg);
     } catch {
-      return sendJSON(res, 400, { erro: "Erro ao enviar mensagem." });
+      return sendJSON(req, res, 400, { erro: "Erro ao enviar mensagem." });
     }
   }
 
-  return sendJSON(res, 404, { erro: "Rota não encontrada." });
+  return sendJSON(req, res, 404, { erro: "Rota não encontrada." });
 });
 
 server.listen(PORT, "0.0.0.0", () => {
