@@ -39,8 +39,10 @@
     ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
     @media print {
       body * { visibility: hidden; }
-      #printArea, #printArea *, #printExpensesArea, #printExpensesArea * { visibility: visible; }
-      #printArea, #printExpensesArea {
+      #printArea, #printArea *,
+      #printExpensesArea, #printExpensesArea *,
+      #printBillingArea, #printBillingArea * { visibility: visible; }
+      #printArea, #printExpensesArea, #printBillingArea {
         position: fixed;
         left: 0;
         top: 0;
@@ -131,6 +133,10 @@
           </div>
           <span id="navExpensesBadge" class="text-[11px] bg-amber-500/20 text-amber-200 px-2 py-0.5 rounded-full">R$ 0</span>
         </button>
+        <button onclick="openBillingModal(); toggleSidebar(false);" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white/85 hover:bg-white/10 hover:text-white transition">
+          <i class="fa-solid fa-file-invoice-dollar w-5 text-center text-mult-orange"></i>
+          <span>Gerar Cobrança</span>
+        </button>
       </div>
 
       <div id="navExtras" class="pt-4 space-y-1">
@@ -177,6 +183,10 @@
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           API JSON Ativa
         </span>
+        <button id="btnCobrancaTop" onclick="openBillingModal()" class="hidden inline-flex items-center gap-2 bg-mult-navy hover:bg-mult-navyLight text-white font-semibold text-xs sm:text-sm px-3 py-2 rounded-lg shadow-sm transition">
+          <i class="fa-solid fa-file-invoice-dollar text-mult-orange"></i>
+          <span>Gerar Cobrança</span>
+        </button>
         <button id="btnGastosTop" onclick="openExpensesModal()" class="hidden inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm px-3 py-2 rounded-lg shadow-sm transition">
           <i class="fa-solid fa-lock text-amber-400"></i>
           <span>Gastos</span>
@@ -301,6 +311,86 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- MODAL: GERAR COBRANÇA -->
+  <div id="billingModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden my-auto border border-slate-200">
+      <div class="bg-mult-navy text-white px-5 py-4 flex items-center justify-between gap-2">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-mult-orange font-bold">Faturamento & Parceiro Pagador</div>
+          <h2 class="text-lg font-bold">Gerar Cobrança de Fretes Pendentes</h2>
+        </div>
+        <div class="flex items-center gap-2 no-print">
+          <button type="button" onclick="printBillingReport()" class="px-3 py-1.5 text-xs font-semibold bg-mult-orange hover:bg-mult-orangeHover text-white rounded-lg transition">
+            <i class="fa-solid fa-print mr-1"></i> Imprimir Cobrança
+          </button>
+          <button onclick="closeBillingModal()" class="text-white/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10"><i class="fa-solid fa-xmark text-xl"></i></button>
+        </div>
+      </div>
+
+      <div class="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Parceiro Pagador (CPF ou Nome)</label>
+            <input type="text" id="billPartnerFilter" oninput="renderBillingTable()" placeholder="Ex.: 000.000.000-00 ou Transportadora" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Critério de Pendente</label>
+            <select id="billStatusMode" onchange="renderBillingTable()" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-medium">
+              <option value="NOT_01">Não entregues / Sem sucesso (exceto 01 e cancelados)</option>
+              <option value="PEND_ONLY">Apenas 04, 05 e 06 (Em rota / Pendentes)</option>
+              <option value="ALL_ACTIVE">Todos os CT-es ativos (conferência)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Observação / Pix / Vencimento</label>
+            <input type="text" id="billNote" placeholder="Ex.: Venc. 30/12 • Pix CPF 050.207.162-19..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50">
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 flex flex-wrap items-center justify-between gap-2">
+          <div><strong>Pix (CPF):</strong> 050.207.162-19</div>
+          <div><strong>Favorecido:</strong> WAGNER BARRAL DA CONCEICAO</div>
+          <div><strong>Banco:</strong> Itaú</div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="p-4 rounded-xl bg-amber-50 border border-amber-200">
+            <div class="text-xs font-semibold text-amber-800 uppercase">CT-es na Cobrança</div>
+            <div id="billCount" class="text-2xl font-extrabold text-amber-900 mt-1">0</div>
+          </div>
+          <div class="p-4 rounded-xl bg-mult-navy text-white">
+            <div class="text-xs font-semibold text-mult-orange uppercase">Total a Cobrar (Frete)</div>
+            <div id="billTotal" class="text-2xl font-extrabold text-white mt-1">R$ 0,00</div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto border border-slate-200 rounded-xl">
+          <table class="w-full text-left border-collapse text-xs min-w-[700px]">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 uppercase">
+                <th class="py-2.5 px-3">CT-e / NF</th>
+                <th class="py-2.5 px-3">Destinatário / Cidade</th>
+                <th class="py-2.5 px-3">Parceiro / CPF</th>
+                <th class="py-2.5 px-3">Status</th>
+                <th class="py-2.5 px-3 text-right">Valor Frete</th>
+              </tr>
+            </thead>
+            <tbody id="billingTableBody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+
+        <div class="flex flex-wrap justify-end gap-2 pt-2">
+          <button type="button" onclick="copyBillingSummary()" class="px-4 py-2 text-xs font-bold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50">
+            <i class="fa-regular fa-copy mr-1"></i> Copiar Resumo p/ WhatsApp
+          </button>
+          <button type="button" onclick="printBillingReport()" class="px-4 py-2 text-xs font-bold rounded-lg bg-mult-orange hover:bg-mult-orangeHover text-white">
+            <i class="fa-solid fa-print mr-1"></i> Imprimir / Salvar PDF
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- MODAL: GASTOS & CAIXA -->
@@ -696,6 +786,54 @@
     </div>
   </div>
 
+  <!-- ÁREA DE IMPRESSÃO: COBRANÇA DO PARCEIRO -->
+  <div id="printBillingArea" class="hidden bg-white text-slate-900">
+    <div class="flex items-start justify-between border-b-2 border-mult-navy pb-4 mb-5">
+      <div>
+        <div class="text-xs font-bold uppercase tracking-wider text-mult-orange">MULT Transporte Express</div>
+        <h1 class="text-2xl font-extrabold text-mult-navy">Demonstrativo de Cobrança — Fretes Pendentes</h1>
+        <p id="printBillMeta" class="text-xs text-slate-600 mt-1"></p>
+      </div>
+      <div class="text-right text-xs text-slate-500">
+        <div>Unidade Paragominas-PA</div>
+        <div id="printBillGeneratedAt"></div>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-between p-4 rounded-lg border border-slate-300 mb-3 text-xs">
+      <div>
+        <div class="text-slate-500 uppercase font-semibold">Observações / Vencimento</div>
+        <div id="printBillNote" class="font-semibold text-slate-800 mt-0.5">—</div>
+      </div>
+      <div class="text-right">
+        <div class="text-slate-500 uppercase font-semibold">Total da Cobrança</div>
+        <div id="printBillTotal" class="text-xl font-extrabold text-mult-navy mt-0.5">R$ 0,00</div>
+      </div>
+    </div>
+
+    <div class="p-3.5 rounded-lg border border-slate-300 bg-slate-50 mb-5 text-xs flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <span class="font-bold text-mult-navy uppercase">Dados para Pagamento (Pix):</span>
+        <span class="ml-1 font-semibold text-slate-800">CPF 050.207.162-19</span>
+      </div>
+      <div class="text-slate-700"><strong>Favorecido:</strong> WAGNER BARRAL DA CONCEICAO</div>
+      <div class="text-slate-700"><strong>Banco:</strong> Itaú</div>
+    </div>
+
+    <table class="w-full text-left border-collapse text-xs">
+      <thead>
+        <tr class="bg-slate-100 text-slate-700 uppercase border-b border-slate-300">
+          <th class="py-2 px-3">CT-e / NF</th>
+          <th class="py-2 px-3">Destinatário / Cidade</th>
+          <th class="py-2 px-3">Parceiro / CPF</th>
+          <th class="py-2 px-3">Status</th>
+          <th class="py-2 px-3 text-right">Valor Frete</th>
+        </tr>
+      </thead>
+      <tbody id="printBillTableBody" class="divide-y divide-slate-200"></tbody>
+    </table>
+  </div>
+
   <!-- ÁREA DE IMPRESSÃO: RELATÓRIO DE GASTOS -->
   <div id="printExpensesArea" class="hidden bg-white text-slate-900">
     <div class="flex items-start justify-between border-b-2 border-mult-navy pb-4 mb-5">
@@ -745,6 +883,11 @@
 
   <script>
     const API = window.location.origin;
+    const PIX_INFO = {
+      cpf: '050.207.162-19',
+      favorecido: 'WAGNER BARRAL DA CONCEICAO',
+      banco: 'Itaú',
+    };
     const STATUS_META = {
       '01': { label: '01 • Sucesso', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200', icon: 'fa-circle-check' },
       '02': { label: '02 • Ressalva', cls: 'bg-amber-100 text-amber-800 border-amber-200', icon: 'fa-triangle-exclamation' },
@@ -902,6 +1045,7 @@
       expenses = [];
       localStorage.removeItem('mult_auth');
       closeExpensesModal();
+      closeBillingModal();
       document.getElementById('loginModal').classList.remove('hidden');
     }
 
@@ -914,6 +1058,7 @@
       document.getElementById('btnGerarParceiro').classList.toggle('hidden', !u.pode_gerar_parceiro);
       document.getElementById('ownerFinanceSection').classList.toggle('hidden', !isAdmin);
       document.getElementById('btnGastosTop').classList.toggle('hidden', !isAdmin);
+      document.getElementById('btnCobrancaTop').classList.toggle('hidden', !isAdmin);
       document.getElementById('btnNovaEntregaTop').style.display = isAdmin ? '' : 'none';
       document.querySelectorAll('button[onclick="openNewDeliveryModal()"]').forEach(b => b.style.display = isAdmin ? '' : 'none');
     }
@@ -944,6 +1089,118 @@
       document.getElementById('navCountPend').textContent = pend;
     }
 
+    /* COBRANÇA */
+    function getBillingDeliveries() {
+      const filterText = (document.getElementById('billPartnerFilter')?.value || '').toLowerCase().trim();
+      const mode = document.getElementById('billStatusMode')?.value || 'NOT_01';
+
+      return deliveries.filter((d) => {
+        if (d.cancelado || d.status === 'CAN') return false;
+        if (mode === 'NOT_01' && d.status === '01') return false;
+        if (mode === 'PEND_ONLY' && !['04', '05', '06'].includes(d.status)) return false;
+
+        if (!filterText) return true;
+        const hay = `${d.partnerCpf || ''} ${d.driver || ''} ${d.recipient || ''} ${d.cte || ''}`.toLowerCase();
+        return hay.includes(filterText);
+      });
+    }
+
+    function openBillingModal() {
+      if (!isOwnerAdmin()) return showToast('Acesso restrito à equipe interna.', 'error');
+      const noteInput = document.getElementById('billNote');
+      if (noteInput && !noteInput.value.trim()) {
+        noteInput.value = `Pix CPF ${PIX_INFO.cpf} • ${PIX_INFO.favorecido} • Banco ${PIX_INFO.banco}`;
+      }
+      renderBillingTable();
+      const m = document.getElementById('billingModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeBillingModal() {
+      const m = document.getElementById('billingModal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    function renderBillingTable() {
+      const list = getBillingDeliveries();
+      const total = list.reduce((acc, d) => acc + Number(d.freightValue || 0), 0);
+
+      document.getElementById('billCount').textContent = list.length;
+      document.getElementById('billTotal').textContent = formatBRL(total);
+
+      const tbody = document.getElementById('billingTableBody');
+      tbody.innerHTML = list.length
+        ? list.map((d) => `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2.5 px-3 whitespace-nowrap font-bold text-mult-navy">CT-e ${d.cte} <span class="font-normal text-slate-500">/ NF ${d.nf}</span></td>
+              <td class="py-2.5 px-3">${d.recipient} <span class="text-slate-500">• ${d.city || '—'}</span></td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-slate-600">${d.partnerCpf || d.driver || '—'}</td>
+              <td class="py-2.5 px-3 whitespace-nowrap">${STATUS_META[d.status]?.label || d.status}</td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-right font-bold text-mult-navy">${formatBRL(d.freightValue)}</td>
+            </tr>
+          `).join('')
+        : '<tr><td colspan="5" class="py-6 text-center text-slate-400">Nenhum frete pendente encontrado para esse filtro.</td></tr>';
+    }
+
+    function copyBillingSummary() {
+      const list = getBillingDeliveries();
+      if (!list.length) return showToast('Nenhum frete na cobrança para copiar.', 'error');
+      const total = list.reduce((acc, d) => acc + Number(d.freightValue || 0), 0);
+      const partner = document.getElementById('billPartnerFilter')?.value.trim() || 'Parceiro Pagador';
+      const note = document.getElementById('billNote')?.value.trim();
+
+      const lines = [
+        `*MULT Transporte Express — Cobrança de Fretes*`,
+        `Parceiro: ${partner}`,
+        ...list.map((d) => `• CT-e ${d.cte} (NF ${d.nf}) - ${d.recipient}: ${formatBRL(d.freightValue)}`),
+        `*Total: ${formatBRL(total)}*`,
+        `Pix (CPF): ${PIX_INFO.cpf}`,
+        `Favorecido: ${PIX_INFO.favorecido}`,
+        `Banco: ${PIX_INFO.banco}`,
+        ...(note ? [`Obs: ${note}`] : []),
+      ];
+
+      navigator.clipboard?.writeText(lines.join('\n'))
+        .then(() => showToast('Resumo copiado para encaminhar!', 'success'))
+        .catch(() => showToast('Não foi possível copiar automaticamente.', 'error'));
+    }
+
+    function printBillingReport() {
+      if (!isOwnerAdmin()) return showToast('Acesso restrito à equipe interna.', 'error');
+      const list = getBillingDeliveries();
+      const total = list.reduce((acc, d) => acc + Number(d.freightValue || 0), 0);
+      const partner = document.getElementById('billPartnerFilter')?.value.trim() || 'Todos os parceiros';
+      const note = document.getElementById('billNote')?.value.trim() || '—';
+
+      document.getElementById('printBillMeta').textContent =
+        `Parceiro Pagador: ${partner} • Qtd: ${list.length} CT-e(s) • Emitido por: ${AUTH?.usuario?.nome || 'ADM'}`;
+      document.getElementById('printBillGeneratedAt').textContent = `Gerado em ${new Date().toLocaleString('pt-BR')}`;
+      document.getElementById('printBillNote').textContent = note;
+      document.getElementById('printBillTotal').textContent = formatBRL(total);
+
+      document.getElementById('printBillTableBody').innerHTML = list.length
+        ? list.map((d) => `
+            <tr>
+              <td class="py-2 px-3 whitespace-nowrap font-bold">CT-e ${d.cte} / NF ${d.nf}</td>
+              <td class="py-2 px-3">${d.recipient} • ${d.city || '—'}</td>
+              <td class="py-2 px-3 whitespace-nowrap">${d.partnerCpf || d.driver || '—'}</td>
+              <td class="py-2 px-3 whitespace-nowrap">${STATUS_META[d.status]?.label || d.status}</td>
+              <td class="py-2 px-3 whitespace-nowrap text-right font-bold">${formatBRL(d.freightValue)}</td>
+            </tr>
+          `).join('')
+        : '<tr><td colspan="5" class="py-6 text-center text-slate-500">Nenhum frete pendente.</td></tr>';
+
+      const area = document.getElementById('printBillingArea');
+      area.classList.remove('hidden');
+      const cleanup = () => {
+        area.classList.add('hidden');
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+      window.print();
+    }
+
+    /* GASTOS */
     async function openExpensesModal() {
       if (!isOwnerAdmin()) return showToast('Acesso restrito ao proprietário.', 'error');
       await loadExpenses();
